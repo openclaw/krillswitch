@@ -4,6 +4,10 @@ All notable changes to Krillswitch are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Return provider-readable OFREP single-flag context errors and distinguish invalid context shapes or targeting-key types from missing targeting keys.
+
 ### Changed
 
 - Keep full weekly CodeQL analysis without duplicate main-push scans and isolate scheduled and manual runs while preserving required PR checks.
