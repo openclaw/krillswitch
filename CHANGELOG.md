@@ -4,6 +4,10 @@ All notable changes to Krillswitch are documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- Require ws 8.23.0 in Worker development and test tooling to prevent memory exhaustion from automatic pong responses (GHSA-37g9-w4hg-h9qr).
+
 ### Changed
 
 - Refresh compatible application, Worker, dashboard, and test dependencies, align the Better Auth schema generator with its runtime, and update setup-node to 7.2.0 while preserving the runtime floor, security overrides, and two-day cooldown. Thanks @dependabot (#220, #223, #224).
