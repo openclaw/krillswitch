@@ -6,6 +6,8 @@ All notable changes to Krillswitch are documented in this file.
 
 ### Changed
 
+- Refresh compatible application, Worker, dashboard, and test dependencies, align the Better Auth schema generator with its runtime, and update setup-node to 7.2.0 while preserving the runtime floor, security overrides, and two-day cooldown. Thanks @dependabot (#220, #223, #224).
+
 - Keep full weekly CodeQL analysis without duplicate main-push scans and isolate scheduled and manual runs while preserving required PR checks.
 - Refresh compatible authentication, HTTP, dashboard, Worker, and test dependencies under the two-day cooldown; align the auth schema generator and preserve security overrides. Thanks @dependabot (#210, #211).
 - Update Autocannon to 9 and report the installed benchmark tool version in result files. Thanks @dependabot (#207).
