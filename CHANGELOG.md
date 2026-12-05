@@ -4,6 +4,10 @@ All notable changes to Krillswitch are documented in this file.
 
 ## [Unreleased]
 
+## [v0.6.4] - 2026-12-05
+
+**Highlights:** Patch automatic-pong memory exhaustion in Worker tooling and refresh compatible authentication, HTTP, dashboard, and test dependencies.
+
 ### Security
 
 - Require ws 8.23.0 in Worker development and test tooling to prevent memory exhaustion from automatic pong responses (GHSA-37g9-w4hg-h9qr).
@@ -224,7 +228,8 @@ Cloudflare Workers resolve the destination again when connecting. DNS preflight 
 
 - Standardize local development, CI, and deployment commands on pnpm.
 
-[Unreleased]: https://github.com/openclaw/krillswitch/compare/v0.6.3...HEAD
+[Unreleased]: https://github.com/openclaw/krillswitch/compare/v0.6.4...HEAD
+[v0.6.4]: https://github.com/openclaw/krillswitch/compare/v0.6.3...v0.6.4
 [v0.6.3]: https://github.com/openclaw/krillswitch/compare/v0.6.2...v0.6.3
 [v0.6.2]: https://github.com/openclaw/krillswitch/compare/v0.6.1...v0.6.2
 [v0.6.1]: https://github.com/openclaw/krillswitch/compare/v0.6.0...v0.6.1
