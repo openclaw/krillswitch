@@ -39,6 +39,8 @@ generated output by hand, or commit `.dev.vars` files.
 ## Pull Requests
 
 - Keep one logical change per pull request.
+- Keep **Allow edits from maintainers** enabled for the pull request so
+  maintainers can help update the branch when needed.
 - Use a conventional title such as `fix(eval): reject an invalid rollout`.
 - Explain the problem, chosen solution, user impact, and compatibility or
   migration implications.
