@@ -4,6 +4,10 @@ All notable changes to Krillswitch are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Refresh compatible authentication, HTTP, dashboard, Worker, and test dependencies and CodeQL while preserving the Node.js floor, security overrides, and two-day cooldown; align the Better Auth schema generator with its runtime. Thanks @dependabot.
+
 ## [v0.6.4] - 2026-12-05
 
 **Highlights:** Patch automatic-pong memory exhaustion in Worker tooling and refresh compatible authentication, HTTP, dashboard, and test dependencies.
