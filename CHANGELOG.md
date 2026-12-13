@@ -6,6 +6,8 @@ All notable changes to Krillswitch are documented in this file.
 
 ### Changed
 
+- Update the Worker tools and React DOM tests to Undici 7.30.5 and 8.14.1. Pin pnpm 11.28.13 so installs recheck the dependency cooldown after registry changes.
+
 - Refresh compatible authentication, HTTP, dashboard, Worker, and test dependencies and CodeQL while preserving the Node.js floor, security overrides, and two-day cooldown; align the Better Auth schema generator with its runtime. Thanks @dependabot.
 
 ## [v0.6.4] - 2026-12-05
