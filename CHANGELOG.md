@@ -6,7 +6,23 @@ All notable changes to Krillswitch are documented in this file.
 
 ### Changed
 
-- Refresh the pinned pnpm 11 toolchain and the Undici 8 version used by React SDK DOM tests without changing the Node.js floor.
+- Update the Worker tools and React DOM tests to Undici 7.30.5 and 8.14.1. Pin pnpm 11.28.13 so installs recheck the dependency cooldown after registry changes.
+
+- Refresh compatible authentication, HTTP, dashboard, Worker, and test dependencies and CodeQL while preserving the Node.js floor, security overrides, and two-day cooldown; align the Better Auth schema generator with its runtime. Thanks @dependabot.
+
+## [v0.6.4] - 2026-12-05
+
+**Highlights:** Patch automatic-pong memory exhaustion in Worker tooling and refresh compatible authentication, HTTP, dashboard, and test dependencies.
+
+### Security
+
+- Require ws 8.23.0 in Worker development and test tooling to prevent memory exhaustion from automatic pong responses (GHSA-37g9-w4hg-h9qr).
+
+### Changed
+
+- Refresh compatible application, Worker, dashboard, and test dependencies, align the Better Auth schema generator with its runtime, and update setup-node to 7.2.0 while preserving the runtime floor, security overrides, and two-day cooldown. Thanks @dependabot (#220, #223, #224).
+
+- Keep full weekly CodeQL analysis without duplicate main-push scans and isolate scheduled and manual runs while preserving required PR checks.
 - Refresh compatible authentication, HTTP, dashboard, Worker, and test dependencies under the two-day cooldown; align the auth schema generator and preserve security overrides. Thanks @dependabot (#210, #211).
 - Update Autocannon to 9 and report the installed benchmark tool version in result files. Thanks @dependabot (#207).
 
@@ -218,7 +234,8 @@ Cloudflare Workers resolve the destination again when connecting. DNS preflight 
 
 - Standardize local development, CI, and deployment commands on pnpm.
 
-[Unreleased]: https://github.com/openclaw/krillswitch/compare/v0.6.3...HEAD
+[Unreleased]: https://github.com/openclaw/krillswitch/compare/v0.6.4...HEAD
+[v0.6.4]: https://github.com/openclaw/krillswitch/compare/v0.6.3...v0.6.4
 [v0.6.3]: https://github.com/openclaw/krillswitch/compare/v0.6.2...v0.6.3
 [v0.6.2]: https://github.com/openclaw/krillswitch/compare/v0.6.1...v0.6.2
 [v0.6.1]: https://github.com/openclaw/krillswitch/compare/v0.6.0...v0.6.1
