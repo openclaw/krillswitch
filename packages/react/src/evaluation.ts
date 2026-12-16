@@ -32,8 +32,7 @@ export interface EvaluateFlagsOptions {
 }
 
 type EvaluationResponse<M extends FlagManifest> =
-  | { kind: "not-modified" }
-  | { kind: "values"; values: M; etag: string | null };
+  { kind: "not-modified" } | { kind: "values"; values: M; etag: string | null };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
