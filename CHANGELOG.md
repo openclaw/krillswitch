@@ -6,6 +6,8 @@ All notable changes to Krillswitch are documented in this file.
 
 ### Changed
 
+- Update dashboard React Router to 8.5.5 for navigation and fetcher fixes. Thanks @dependabot.
+
 - Upgrade the API Worker from Hono 4 to Hono 5.0.3. Thanks @dependabot.
 
 - Update the Worker tools and React DOM tests to Undici 7.30.5 and 8.14.1. Pin pnpm 11.28.13 so installs recheck the dependency cooldown after registry changes.
