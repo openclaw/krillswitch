@@ -56,6 +56,14 @@ Wrangler's local mode unless live deployment proof is explicitly required.
 
 ## Change Rules
 
+- Omit explanatory source comments by default. Express intent through names,
+  types and control flow. Test important invariants, such as the precedence of
+  the off variation over allowlists and rules in the
+  [evaluator tests](packages/core/src/evaluator.test.ts).
+- Keep license and copyright notices, shebangs, required compiler, lint, type,
+  build and coverage directives, and other comments an external tool consumes.
+  Preserve documentation, runtime strings, fixtures and generated or third-party
+  files. Remove trailing whitespace or extra blank lines left by deleted comments.
 - Keep changes focused and add tests for behavior changes.
 - Add an `Unreleased` changelog entry for user-visible, compatibility, security,
   deployment, or release changes.
