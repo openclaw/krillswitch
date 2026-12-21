@@ -8,8 +8,7 @@ import { Hono } from "hono";
 import { getEnvironmentConfig } from "./configCache";
 import {
   bearerToken,
-  evalBodyEtag,
-  matchesEtag,
+  conditionalEvalResponse,
   recordEvalStats,
 } from "./evalShared";
 
@@ -117,10 +116,9 @@ ofrepRoutes.post("/v1/evaluate/flags/:key?", async (c) => {
   const { context } = parsed;
 
   c.executionCtx.waitUntil(recordEvalStats(c.env.DB, config.environmentId));
-  c.header("Cache-Control", "private, no-store");
-
   const flagKey = c.req.param("key");
   if (flagKey !== undefined) {
+    c.header("Cache-Control", "private, no-store");
     const flagConfig = config.flags.find((flag) => flag.key === flagKey);
     if (!flagConfig) {
       return c.json(
@@ -141,12 +139,5 @@ ofrepRoutes.post("/v1/evaluate/flags/:key?", async (c) => {
   const flags = config.flags.map((flagConfig) =>
     toOfrep(flagConfig.key, evaluateFlag(flagConfig, context, config.segments)),
   );
-  const serialized = JSON.stringify({ flags });
-  const etag = evalBodyEtag(serialized);
-  c.header("ETag", etag);
-  if (matchesEtag(c.req.header("if-none-match"), etag)) {
-    return c.body(null, 304);
-  }
-  c.header("content-type", "application/json");
-  return c.body(serialized, 200);
+  return conditionalEvalResponse(c, flags);
 });

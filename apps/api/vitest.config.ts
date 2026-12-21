@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
@@ -15,7 +16,7 @@ export default defineConfig(async () => {
           bindings: {
             // Test-only binding so the setup file can apply migrations.
             TEST_MIGRATIONS: migrations,
-            BETTER_AUTH_SECRET: "krillswitch-test-secret",
+            BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
             BETTER_AUTH_URL: "http://localhost",
             DEV_AUTH_ENABLED: "1",
             // Fast SSE ticks so stream tests finish in milliseconds.

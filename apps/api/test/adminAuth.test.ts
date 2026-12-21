@@ -3,40 +3,14 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeAll, describe, expect, it } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
 import { isGitHubAuthConfigured } from "../src/auth/auth";
 import { cloudflareAccessUser } from "../src/auth/cloudflareAccess";
 import { user } from "../src/db/authSchema";
+import { applySeed, BASE, loginResponse } from "./fixtures";
 
-// localhost origin: the dev-persona guard requires a localhost request host.
-const BASE = "http://localhost";
 const db = drizzle(env.DB);
 
-beforeAll(async () => {
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
-});
-
-async function devLogin(persona: string): Promise<{
-  response: Response;
-  cookie: string;
-}> {
-  const response = await SELF.fetch(`${BASE}/admin/dev-login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ persona }),
-  });
-  const cookie = response.headers
-    .getSetCookie()
-    .map((entry) => entry.split(";")[0])
-    .join("; ");
-  return { response, cookie };
-}
+beforeAll(applySeed);
 
 describe("admin session guard", () => {
   it("rejects unauthenticated /admin/me with 401", async () => {
@@ -170,7 +144,7 @@ describe("Cloudflare Access auth", () => {
 
 describe("dev persona login", () => {
   it("signs in the editor persona and /admin/me reports the editor role", async () => {
-    const { response, cookie } = await devLogin("editor");
+    const { response, cookie } = await loginResponse("editor");
     expect(response.status).toBe(200);
     expect(cookie).toContain("better-auth");
 
@@ -200,14 +174,14 @@ describe("dev persona login", () => {
   });
 
   it("rejects unknown personas", async () => {
-    const { response } = await devLogin("superuser");
+    const { response } = await loginResponse("superuser");
     expect(response.status).toBe(400);
   });
 });
 
 describe("role enforcement", () => {
   it("gives the nogrant persona a null role and rejects API calls past /admin/me", async () => {
-    const { cookie } = await devLogin("nogrant");
+    const { cookie } = await loginResponse("nogrant");
 
     const me = await SELF.fetch(`${BASE}/admin/me`, { headers: { cookie } });
     expect(me.status).toBe(200);
@@ -220,7 +194,7 @@ describe("role enforcement", () => {
   });
 
   it("lets the viewer persona read projects", async () => {
-    const { cookie } = await devLogin("viewer");
+    const { cookie } = await loginResponse("viewer");
     const response = await SELF.fetch(`${BASE}/admin/projects`, {
       headers: { cookie },
     });
@@ -232,7 +206,7 @@ describe("role enforcement", () => {
 
 describe("session lifecycle", () => {
   it("ends the session on sign-out", async () => {
-    const { cookie } = await devLogin("admin");
+    const { cookie } = await loginResponse("admin");
 
     const before = await SELF.fetch(`${BASE}/admin/me`, {
       headers: { cookie },

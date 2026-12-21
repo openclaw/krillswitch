@@ -34,10 +34,9 @@ describe("rolloutBucket", () => {
     }
   });
 
-  it("is deterministic for the same flag and context key", () => {
-    expect(rolloutBucket("beta", "user-42")).toBe(
-      rolloutBucket("beta", "user-42"),
-    );
+  it("keeps existing cohorts stable across upgrades", () => {
+    expect(rolloutBucket("beta", "user-42")).toBe(29.582330444827676);
+    expect(rolloutBucket("beta", "東京")).toBe(50.57474677450955);
   });
 
   it("spreads consecutive context keys instead of clustering them", () => {
