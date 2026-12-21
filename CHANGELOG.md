@@ -4,6 +4,10 @@ All notable changes to Krillswitch are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Update dashboard select and dialog controls, query caching, and Better Auth. Keep the Better Auth schema generator on the runtime version. Thanks @dependabot.
+
 ## [v0.6.5] - 2026-12-21
 
 **Highlights:** Hosted dashboard examples now use the public evaluation host, both change-log filters clear together, and benchmarks report the measured p95.
