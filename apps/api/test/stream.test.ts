@@ -1,20 +1,8 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
 import { clearConfigCache } from "../src/configCache";
-
-const DEV_EVAL_KEY = "ks_clawhub_development_local";
-
-async function applySeed(): Promise<void> {
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
-}
+import { applySeed, DEV_EVAL_KEY } from "./fixtures";
 
 /** Reads SSE frames until `predicate` matches one or the stream ends.
  *  Returns every parsed `{event, data}` frame seen. */
@@ -70,9 +58,7 @@ async function insertChange(): Promise<void> {
     .run();
 }
 
-beforeAll(async () => {
-  await applySeed();
-});
+beforeAll(applySeed);
 
 beforeEach(() => {
   clearConfigCache();

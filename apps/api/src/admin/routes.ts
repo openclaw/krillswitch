@@ -1,4 +1,3 @@
-import { evaluateFlag, type FlagEvaluation } from "@openclaw/krillswitch-core";
 import { count, eq, gt, max } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono } from "hono";
@@ -27,6 +26,7 @@ import {
   projects,
   roleGrants,
 } from "../db/schema";
+import { evalRequestSchema, evaluateFlags } from "../evalShared";
 import {
   loadFlagList,
   loadProjectDetail,
@@ -40,8 +40,7 @@ import {
   createFlag,
   deleteFlag,
   loadFlagDetail,
-  setFlagArchived,
-  setFlagPermanent,
+  setFlagLifecycle,
   updateFlagDetail,
 } from "./flagDetail";
 import {
@@ -133,9 +132,7 @@ function epochMilliseconds(value: unknown): number | null {
 
 export const adminRoutes = new Hono<AdminContext>();
 
-// --- Routes below run BEFORE the session middleware (no session yet). ---
-
-// Which sign-in methods the sign-in screen should offer.
+// Sign-in routes must precede session middleware.
 adminRoutes.get("/auth-providers", (c) => {
   return c.json({
     github: isGitHubAuthConfigured(c.env),
@@ -202,8 +199,6 @@ adminRoutes.post("/dev-login", async (c) => {
   }
   return c.json({ persona: persona.id });
 });
-
-// --- Auth middleware: an access token OR a session establishes the actor. ---
 
 adminRoutes.use("*", async (c, next) => {
   const db = drizzle(c.env.DB);
@@ -287,7 +282,7 @@ adminRoutes.get("/me", (c) => {
   });
 });
 
-// --- Role middleware: everything below requires at least viewer. ---
+// Only /me is available to authenticated callers without a role.
 
 adminRoutes.use("*", async (c, next) => {
   if (c.get("role") === null) {
@@ -308,24 +303,20 @@ adminRoutes.use("*", async (c, next) => {
   }
 });
 
-// --- Webhooks (admin-only): notify external systems of every change. ---
-
 const webhookCreateSchema = z.object({
   name: z.string().trim().min(1).max(100),
   url: z.string().trim().url().max(500),
 });
 
 adminRoutes.get("/webhooks", async (c) => {
-  if (c.get("role") !== "admin") {
-    return c.json({ error: "forbidden" }, 403);
-  }
+  const forbidden = forbidNonAdmin(c);
+  if (forbidden) return forbidden;
   return c.json({ webhooks: await listWebhooks(drizzle(c.env.DB)) });
 });
 
 adminRoutes.post("/webhooks", async (c) => {
-  if (c.get("role") !== "admin") {
-    return c.json({ error: "forbidden" }, 403);
-  }
+  const forbidden = forbidNonAdmin(c);
+  if (forbidden) return forbidden;
   const parsed = webhookCreateSchema.safeParse(
     await c.req.json().catch(() => null),
   );
@@ -359,9 +350,8 @@ const webhookPatchSchema = z
   .refine((data) => data.enabled !== undefined || data.url !== undefined);
 
 adminRoutes.patch("/webhooks/:id", async (c) => {
-  if (c.get("role") !== "admin") {
-    return c.json({ error: "forbidden" }, 403);
-  }
+  const forbidden = forbidNonAdmin(c);
+  if (forbidden) return forbidden;
   const parsed = webhookPatchSchema.safeParse(
     await c.req.json().catch(() => null),
   );
@@ -411,9 +401,8 @@ adminRoutes.patch("/webhooks/:id", async (c) => {
 });
 
 adminRoutes.delete("/webhooks/:id", async (c) => {
-  if (c.get("role") !== "admin") {
-    return c.json({ error: "forbidden" }, 403);
-  }
+  const forbidden = forbidNonAdmin(c);
+  if (forbidden) return forbidden;
   const actor = c.get("actor");
   const deleted = await deleteWebhook(drizzle(c.env.DB), {
     id: c.req.param("id"),
@@ -518,8 +507,6 @@ adminRoutes.get("/changelog/:id", async (c) => {
   return c.json({ entry });
 });
 
-// --- Admin-only management: grants, projects, environments, keys. ---
-
 const keySchema = z
   .string()
   .min(1)
@@ -544,15 +531,15 @@ function forbidNonAdmin(c: Context<AdminContext>) {
 }
 
 // Shared list pagination: ?limit (1..100, default 50) and ?offset (>=0).
-function parsePage(
-  c: Context<AdminContext>,
-  defaultLimit = 50,
-): { limit: number; offset: number } {
+function parsePage(c: Context<AdminContext>): {
+  limit: number;
+  offset: number;
+} {
   const rawLimit = Number.parseInt(c.req.query("limit") ?? "", 10);
   const rawOffset = Number.parseInt(c.req.query("offset") ?? "", 10);
   const limit = Number.isFinite(rawLimit)
     ? Math.min(100, Math.max(1, rawLimit))
-    : defaultLimit;
+    : 50;
   const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
   return { limit, offset };
 }
@@ -826,22 +813,13 @@ adminRoutes.get("/projects/:projectKey/flags", async (c) => {
   return c.json({ flags: await loadProjectFlagKeys(db, projectId) });
 });
 
-const evalContextSchema = z.object({
-  context: z.object({
-    key: z.string().min(1),
-    attributes: z
-      .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
-      .optional(),
-  }),
-});
-
 // Operator eval: "what would this context resolve to here", authed with the
 // caller's admin token/session — not the public eval key. Reuses the same
 // pure evaluator as POST /v1/eval.
 adminRoutes.post(
   "/projects/:projectKey/environments/:environmentKey/eval",
   async (c) => {
-    const parsed = evalContextSchema.safeParse(
+    const parsed = evalRequestSchema.safeParse(
       await c.req.json().catch(() => null),
     );
     if (!parsed.success) {
@@ -858,14 +836,10 @@ adminRoutes.post(
     }
     const configs = await loadFlagConfigs(db, environment.environmentId);
     const segments = await loadSegmentMap(db, environment.projectId);
-    const flags: Record<string, FlagEvaluation> = {};
-    for (const flagConfig of configs) {
-      flags[flagConfig.key] = evaluateFlag(
-        flagConfig,
-        parsed.data.context,
-        segments,
-      );
-    }
+    const flags = evaluateFlags(
+      { flags: configs, segments },
+      parsed.data.context,
+    );
     return c.json({ flags });
   },
 );
@@ -939,18 +913,6 @@ adminRoutes.put(
       return c.json({ error: "not_found" }, 404);
     }
     const flagKey = c.req.param("flagKey");
-    const flag = await loadFlagDetail(db, {
-      projectId: environment.projectId,
-      environmentId: environment.environmentId,
-      flagKey,
-    });
-    if (!flag) {
-      return c.json({ error: "not_found" }, 404);
-    }
-    const inconsistency = semanticError(flag.flag.kind, parsed.data);
-    if (inconsistency) {
-      return c.json({ error: "invalid_request", message: inconsistency }, 400);
-    }
     const actor = c.get("actor");
     const outcome = await updateFlagDetail(db, {
       projectId: environment.projectId,
@@ -1028,8 +990,6 @@ adminRoutes.post("/projects/:projectKey/flags", async (c) => {
       return c.json({ created: parsed.data.key }, 201);
   }
 });
-
-// --- Segments: reusable project-scoped audiences (editors may manage). ---
 
 adminRoutes.get("/projects/:projectKey/segments", async (c) => {
   const db = drizzle(c.env.DB);
@@ -1156,19 +1116,15 @@ adminRoutes.patch("/projects/:projectKey/flags/:flagKey", async (c) => {
     return c.json({ error: "not_found" }, 404);
   }
   const actor = c.get("actor");
-  const base = {
+  const { archived, permanent } = parsed.data;
+  const updated = await setFlagLifecycle(db, {
     projectId,
     flagKey: c.req.param("flagKey"),
     actor: { id: actor.id, name: actor.name },
     projectKey: c.req.param("projectKey"),
-  };
-  const updated =
-    parsed.data.archived !== undefined
-      ? await setFlagArchived(db, { ...base, archived: parsed.data.archived })
-      : await setFlagPermanent(db, {
-          ...base,
-          permanent: parsed.data.permanent ?? false,
-        });
+    field: archived !== undefined ? "archived" : "permanent",
+    value: archived ?? permanent ?? false,
+  });
   if (!updated) {
     return c.json({ error: "not_found" }, 404);
   }
@@ -1176,9 +1132,8 @@ adminRoutes.patch("/projects/:projectKey/flags/:flagKey", async (c) => {
 });
 
 adminRoutes.delete("/projects/:projectKey/flags/:flagKey", async (c) => {
-  if (c.get("role") !== "admin") {
-    return c.json({ error: "forbidden" }, 403);
-  }
+  const forbidden = forbidNonAdmin(c);
+  if (forbidden) return forbidden;
   const db = drizzle(c.env.DB);
   const projectId = await resolveProjectId(db, c.req.param("projectKey"));
   if (!projectId) {

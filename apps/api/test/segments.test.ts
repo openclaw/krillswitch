@@ -1,37 +1,13 @@
 import { SELF } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
 import { clearConfigCache } from "../src/configCache";
+import { applySeed, BASE, DEV_EVAL_KEY, devLogin } from "./fixtures";
 
-const BASE = "http://localhost";
-const DEV_EVAL_KEY = "ks_clawhub_development_local";
-
-beforeAll(async () => {
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
-});
+beforeAll(applySeed);
 
 beforeEach(() => {
   clearConfigCache();
 });
-
-async function devLogin(persona: string): Promise<string> {
-  const response = await SELF.fetch(`${BASE}/admin/dev-login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ persona }),
-  });
-  return response.headers
-    .getSetCookie()
-    .map((entry) => entry.split(";")[0])
-    .join("; ");
-}
 
 async function evalTheme(context: {
   key: string;
@@ -50,6 +26,43 @@ async function evalTheme(context: {
     flags: { theme: { value: string; reason: { kind: string } } };
   }>();
   return body.flags.theme;
+}
+
+async function targetThemeAtSegment(cookie: string, segmentKey: string) {
+  const detailRes = await SELF.fetch(
+    `${BASE}/admin/projects/clawhub/environments/development/flags/theme`,
+    { headers: { cookie } },
+  );
+  const detail = await detailRes.json<{
+    variations: { id: string; value: unknown; name: string | null }[];
+    config: {
+      enabled: boolean;
+      offVariationId: string;
+      defaultVariationId: string;
+    };
+  }>();
+  const ids = detail.variations.map((variation) => variation.id);
+  const darkIndex = detail.variations.findIndex(
+    (variation) => variation.value === "dark",
+  );
+  const update = await SELF.fetch(
+    `${BASE}/admin/projects/clawhub/environments/development/flags/theme`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        enabled: true,
+        variations: detail.variations,
+        offVariationIndex: ids.indexOf(detail.config.offVariationId),
+        defaultVariationIndex: ids.indexOf(detail.config.defaultVariationId),
+        targets: [],
+        rules: [{ variationIndex: darkIndex, segment: segmentKey }],
+        rollout: null,
+      }),
+    },
+  );
+  expect(update.status).toBe(200);
+  clearConfigCache();
 }
 
 describe("segments", () => {
@@ -81,44 +94,7 @@ describe("segments", () => {
         segmentKey,
       );
 
-      // Point the theme flag's targeting at the segment: fetch the current
-      // detail, convert to an update draft with one segment rule.
-      const detailRes = await SELF.fetch(
-        `${BASE}/admin/projects/clawhub/environments/development/flags/theme`,
-        { headers: { cookie } },
-      );
-      const detail = await detailRes.json<{
-        variations: { id: string; value: unknown; name: string | null }[];
-        config: {
-          enabled: boolean;
-          offVariationId: string;
-          defaultVariationId: string;
-        };
-      }>();
-      const ids = detail.variations.map((variation) => variation.id);
-      const darkIndex = detail.variations.findIndex(
-        (variation) => variation.value === "dark",
-      );
-      const update = await SELF.fetch(
-        `${BASE}/admin/projects/clawhub/environments/development/flags/theme`,
-        {
-          method: "PUT",
-          headers: { "content-type": "application/json", cookie },
-          body: JSON.stringify({
-            enabled: true,
-            variations: detail.variations,
-            offVariationIndex: ids.indexOf(detail.config.offVariationId),
-            defaultVariationIndex: ids.indexOf(
-              detail.config.defaultVariationId,
-            ),
-            targets: [],
-            rules: [{ variationIndex: darkIndex, segment: segmentKey }],
-            rollout: null,
-          }),
-        },
-      );
-      expect(update.status).toBe(200);
-      clearConfigCache();
+      await targetThemeAtSegment(cookie, segmentKey);
 
       // Segment member by pinned key, by attribute rule, and a non-member.
       expect((await evalTheme({ key: "beta-user" })).value).toBe("dark");
@@ -176,40 +152,7 @@ describe("segments", () => {
     );
     expect(created.status).toBe(201);
 
-    const detailRes = await SELF.fetch(
-      `${BASE}/admin/projects/clawhub/environments/development/flags/theme`,
-      { headers: { cookie } },
-    );
-    const detail = await detailRes.json<{
-      variations: { id: string; value: unknown; name: string | null }[];
-      config: {
-        enabled: boolean;
-        offVariationId: string;
-        defaultVariationId: string;
-      };
-    }>();
-    const ids = detail.variations.map((variation) => variation.id);
-    const darkIndex = detail.variations.findIndex(
-      (variation) => variation.value === "dark",
-    );
-    const update = await SELF.fetch(
-      `${BASE}/admin/projects/clawhub/environments/development/flags/theme`,
-      {
-        method: "PUT",
-        headers: { "content-type": "application/json", cookie },
-        body: JSON.stringify({
-          enabled: true,
-          variations: detail.variations,
-          offVariationIndex: ids.indexOf(detail.config.offVariationId),
-          defaultVariationIndex: ids.indexOf(detail.config.defaultVariationId),
-          targets: [],
-          rules: [{ variationIndex: darkIndex, segment: "operator-eval" }],
-          rollout: null,
-        }),
-      },
-    );
-    expect(update.status).toBe(200);
-    clearConfigCache();
+    await targetThemeAtSegment(cookie, "operator-eval");
 
     const body = JSON.stringify({
       context: { key: "operator-eval-user" },

@@ -1,38 +1,15 @@
 import { SELF } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
 import { clearConfigCache } from "../src/configCache";
+import { applySeed, BASE, DEV_EVAL_KEY, devLogin, jsonInit } from "./fixtures";
 
-const BASE = "http://localhost";
-const DEV_EVAL_KEY = "ks_clawhub_development_local";
 const DETAIL_URL = `${BASE}/admin/projects/clawhub/environments/development/flags/rollout-demo`;
 
-beforeAll(async () => {
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
-});
+beforeAll(applySeed);
 
 beforeEach(() => {
   clearConfigCache();
 });
-
-async function devLogin(persona: string): Promise<string> {
-  const response = await SELF.fetch(`${BASE}/admin/dev-login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ persona }),
-  });
-  return response.headers
-    .getSetCookie()
-    .map((entry) => entry.split(";")[0])
-    .join("; ");
-}
 
 async function evalFlags(contextKey: string, attributes?: object) {
   const response = await SELF.fetch(`${BASE}/v1/eval`, {
@@ -243,8 +220,7 @@ describe("flag detail update", () => {
   it("refuses to delete a variation another environment still uses", async () => {
     const cookie = await devLogin("editor");
     const draft = rolloutDemoDraft();
-    // Drop variation B, which production's config references as… actually
-    // production references a/a; drop variation A (prod default+off).
+    // Production still uses A for both its default and off variations.
     draft.variations = [{ id: "var_rollout_b", value: "b", name: "B" }];
     draft.offVariationIndex = 0;
     draft.defaultVariationIndex = 0;
@@ -259,12 +235,12 @@ describe("flag detail update", () => {
 describe("flag create and delete", () => {
   const createUrl = `${BASE}/admin/projects/clawhub/flags`;
 
-  function createBody() {
-    return {
-      key: "banner-style",
+  function createFlag(cookie: string, key: string) {
+    const body = {
+      key,
       name: "Banner style",
       kind: "string",
-      description: "Created by the 2.3 test",
+      description: "Flag lifecycle fixture",
       variations: [
         { value: "minimal", name: "Minimal" },
         { value: "loud", name: "Loud" },
@@ -273,15 +249,12 @@ describe("flag create and delete", () => {
       offVariationIndex: 0,
       enabled: true,
     };
+    return SELF.fetch(createUrl, jsonInit(cookie, "POST", body));
   }
 
   it("lets an editor create a flag that evaluates with its default", async () => {
     const cookie = await devLogin("editor");
-    const response = await SELF.fetch(createUrl, {
-      method: "POST",
-      headers: { cookie, "content-type": "application/json" },
-      body: JSON.stringify(createBody()),
-    });
+    const response = await createFlag(cookie, "banner-style");
     expect(response.status).toBe(201);
     clearConfigCache();
 
@@ -294,25 +267,18 @@ describe("flag create and delete", () => {
 
   it("rejects duplicate keys with 409 and viewer creates with 403", async () => {
     const editor = await devLogin("editor");
-    const duplicate = await SELF.fetch(createUrl, {
-      method: "POST",
-      headers: { cookie: editor, "content-type": "application/json" },
-      body: JSON.stringify(createBody()),
-    });
+    expect((await createFlag(editor, "duplicate-banner")).status).toBe(201);
+    const duplicate = await createFlag(editor, "duplicate-banner");
     expect(duplicate.status).toBe(409);
-
     const viewer = await devLogin("viewer");
-    const forbidden = await SELF.fetch(createUrl, {
-      method: "POST",
-      headers: { cookie: viewer, "content-type": "application/json" },
-      body: JSON.stringify({ ...createBody(), key: "another-key" }),
-    });
+    const forbidden = await createFlag(viewer, "another-key");
     expect(forbidden.status).toBe(403);
   });
 
   it("restricts deletion to admins and removes the flag everywhere", async () => {
     const editor = await devLogin("editor");
-    const deleteUrl = `${BASE}/admin/projects/clawhub/flags/banner-style`;
+    expect((await createFlag(editor, "delete-banner")).status).toBe(201);
+    const deleteUrl = `${createUrl}/delete-banner`;
 
     const asEditor = await SELF.fetch(deleteUrl, {
       method: "DELETE",
@@ -329,13 +295,13 @@ describe("flag create and delete", () => {
     clearConfigCache();
 
     const evaluated = await evalFlags("deletion-check");
-    expect(evaluated.flags["banner-style"]).toBeUndefined();
+    expect(evaluated.flags["delete-banner"]).toBeUndefined();
 
     const list = await SELF.fetch(
       `${BASE}/admin/projects/clawhub/environments/development/flags`,
       { headers: { cookie: admin } },
     );
     const flags = await list.json<{ flags: { key: string }[] }>();
-    expect(flags.flags.map((flag) => flag.key)).not.toContain("banner-style");
+    expect(flags.flags.map((flag) => flag.key)).not.toContain("delete-banner");
   });
 });

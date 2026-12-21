@@ -6,22 +6,8 @@ import {
   type FlagConfig,
 } from "@openclaw/krillswitch-core";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
 import { clearConfigCache } from "../src/configCache";
-
-const DEV_EVAL_KEY = "ks_clawhub_development_local";
-
-// Reuses the real seed file so the fixture the curl proofs rely on is the
-// same one these tests prove. One statement per line, comments skipped.
-async function applySeed(): Promise<void> {
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
-}
+import { applySeed, DEV_EVAL_KEY } from "./fixtures";
 
 async function postEval(options: {
   evalKey?: string;
@@ -42,9 +28,7 @@ async function postEval(options: {
   );
 }
 
-beforeAll(async () => {
-  await applySeed();
-});
+beforeAll(applySeed);
 
 beforeEach(async () => {
   // The module-scope config cache and D1 writes both outlive a test in this

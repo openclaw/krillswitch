@@ -1,9 +1,50 @@
-/** Helpers shared by the native /v1/eval route and the OFREP endpoints —
- *  both live on the public evaluation trust boundary and share auth,
- *  conditional-request, and stats semantics. */
+import {
+  type EvalContext,
+  type EvalResponseBody,
+  evaluateFlag,
+  type FlagConfig,
+  type SegmentMap,
+} from "@openclaw/krillswitch-core";
+import type { Context } from "hono";
+import { z } from "zod";
+
+export const evalRequestSchema = z.object({
+  context: z.object({
+    key: z.string().min(1),
+    attributes: z
+      .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+      .optional(),
+  }),
+});
+
+export function evaluateFlags(
+  config: { flags: FlagConfig[]; segments: SegmentMap },
+  context: EvalContext,
+): EvalResponseBody["flags"] {
+  const flags: EvalResponseBody["flags"] = {};
+  for (const flag of config.flags) {
+    flags[flag.key] = evaluateFlag(flag, context, config.segments);
+  }
+  return flags;
+}
+
+// Native and OFREP bulk responses use the same cache policy with different flag shapes.
+export function conditionalEvalResponse(
+  c: Context,
+  flags: EvalResponseBody["flags"] | unknown[],
+) {
+  const serialized = JSON.stringify({ flags });
+  const etag = evalBodyEtag(serialized);
+  c.header("Cache-Control", "private, no-store");
+  c.header("ETag", etag);
+  if (matchesEtag(c.req.header("if-none-match"), etag))
+    return c.body(null, 304);
+  c.header("content-type", "application/json");
+  return c.body(serialized, 200);
+}
 
 /** Weak ETag over the serialized response so idle polls can 304. */
-export function evalBodyEtag(serializedBody: string): string {
+function evalBodyEtag(serializedBody: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < serializedBody.length; i++) {
     hash ^= serializedBody.charCodeAt(i);
@@ -20,7 +61,7 @@ export function bearerToken(
   return token && token.length > 0 ? token : undefined;
 }
 
-export function matchesEtag(header: string | undefined, etag: string): boolean {
+function matchesEtag(header: string | undefined, etag: string): boolean {
   return (
     header
       ?.split(",")
