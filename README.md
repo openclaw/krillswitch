@@ -70,11 +70,11 @@ pnpm exec wrangler d1 execute krillswitch --local \
 ## Benchmarks
 
 ```sh
-pnpm bench                                          # against the local stack
+pnpm bench  # run against pnpm dev on http://localhost:8799
 TARGET_URL=https://… TARGET_LABEL=workers-dev pnpm bench
 ```
 
-Three scenarios run against `POST /v1/eval` and a dated JSON report lands in
+Four scenarios run against `POST /v1/eval` and a dated JSON report lands in
 `bench/results/` (UTC date + target label):
 
 - **sustained** — autocannon load (default 25 connections, 15s) for
@@ -84,8 +84,11 @@ Three scenarios run against `POST /v1/eval` and a dated JSON report lands in
   response's `Server-Timing` (cache hit/miss, eval/config/total processing).
   Workers isolate timers only advance on I/O, so 0ms hit-path processing
   means evaluation did no I/O.
+- **cold path** — requests spaced 1.2 seconds apart exercise D1 after the configuration cache expires.
 - **miss cadence** — 10s of unloaded sampling; misses ≈ elapsed seconds
   proves at most one D1 read per second per environment.
+
+The sustained p95 uses the nearest rank of completed responses in whole milliseconds. It is `null` when no responses complete.
 
 Tool version is pinned (`autocannon` in root devDependencies) so results
 stay comparable. Keep load modest against deployed targets.

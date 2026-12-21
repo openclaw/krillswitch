@@ -1,21 +1,14 @@
-// Eval endpoint benchmark: p50/p95/p99 latency, throughput, and the
-// Server-Timing hit/miss processing split, written to a dated results file.
-//
-// Usage:
-//   pnpm bench                                  # local stack on :8787
-//   TARGET_URL=https://… TARGET_LABEL=workers-dev pnpm bench
-//
-// Runs under node (autocannon is node-only); pinned in devDependencies.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import autocannon from "autocannon";
+import { measureLoad } from "./latency.mjs";
 
 const require = createRequire(import.meta.url);
 const autocannonVersion = require("autocannon/package.json").version;
 
-const TARGET_URL = process.env.TARGET_URL ?? "http://localhost:8787";
+const TARGET_URL = process.env.TARGET_URL ?? "http://localhost:8799";
 const TARGET_LABEL = process.env.TARGET_LABEL ?? "local";
 const EVAL_KEY = process.env.EVAL_KEY ?? "ks_clawhub_development_local";
 const DURATION_S = Number(process.env.DURATION_S ?? 15);
@@ -121,14 +114,16 @@ const sampler = (async () => {
   }
 })();
 
-const load = await autocannon({
-  url: `${TARGET_URL}/v1/eval`,
-  method: "POST",
-  headers: REQUEST_HEADERS,
-  body: REQUEST_BODY,
-  duration: DURATION_S,
-  connections: CONNECTIONS,
-});
+const { load, p95 } = await measureLoad(
+  autocannon({
+    url: `${TARGET_URL}/v1/eval`,
+    method: "POST",
+    headers: REQUEST_HEADERS,
+    body: REQUEST_BODY,
+    duration: DURATION_S,
+    connections: CONNECTIONS,
+  }),
+);
 samplerActive = false;
 await sampler;
 
@@ -177,7 +172,7 @@ const result = {
     rps: load.requests.average,
     latencyMs: {
       p50: load.latency.p50,
-      p95: load.latency.p97_5 ?? load.latency.p99,
+      p95,
       p99: load.latency.p99,
       max: load.latency.max,
     },
