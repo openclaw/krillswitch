@@ -1,20 +1,8 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
 import { clearConfigCache } from "../src/configCache";
-
-const DEV_EVAL_KEY = "ks_clawhub_development_local";
-
-async function applySeed(): Promise<void> {
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
-}
+import { applySeed, DEV_EVAL_KEY } from "./fixtures";
 
 async function postEval(ifNoneMatch?: string): Promise<Response> {
   const headers = new Headers({
@@ -45,8 +33,10 @@ describe("eval ETag", () => {
     const etag = first.headers.get("etag");
     expect(etag).toBeTruthy();
 
-    const second = await postEval(etag ?? undefined);
+    const second = await postEval(`W/"old", ${etag}`);
     expect(second.status).toBe(304);
+    expect(second.headers.get("etag")).toBe(etag);
+    expect(second.headers.get("cache-control")).toBe("private, no-store");
     expect(await second.text()).toBe("");
   });
 

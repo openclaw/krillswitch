@@ -3,7 +3,6 @@ import { env } from "cloudflare:workers";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
 import {
   assertPublicHttpsWebhookUrl,
   assertResolvedWebhookUrl,
@@ -12,8 +11,7 @@ import {
   WebhookUrlError,
 } from "../src/admin/webhooks";
 import { changeLog, webhooks } from "../src/db/schema";
-
-const BASE = "http://localhost";
+import { applySeed, BASE, devLogin } from "./fixtures";
 
 beforeAll(async () => {
   vi.stubGlobal("fetch", (async (input: RequestInfo | URL) => {
@@ -25,13 +23,7 @@ beforeAll(async () => {
       Answer: [{ type: 1, data: blocked ? "169.254.169.254" : "8.8.8.8" }],
     });
   }) as typeof fetch);
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
+  await applySeed();
 });
 
 afterAll(() => vi.unstubAllGlobals());
@@ -100,18 +92,6 @@ describe("resolved webhook addresses", () => {
     ).rejects.toThrow();
   });
 });
-
-async function devLogin(persona: string): Promise<string> {
-  const response = await SELF.fetch(`${BASE}/admin/dev-login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ persona }),
-  });
-  return response.headers
-    .getSetCookie()
-    .map((entry) => entry.split(";")[0])
-    .join("; ");
-}
 
 describe("assertPublicHttpsWebhookUrl", () => {
   it("accepts public https URLs", () => {

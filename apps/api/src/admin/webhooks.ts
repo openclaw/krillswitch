@@ -5,7 +5,7 @@ import { type Actor, changeLogInsert } from "./changeLog";
 
 const DRAIN_BATCH = 10;
 /** Bound each subscriber POST so a stalled URL cannot pin waitUntil. */
-export const WEBHOOK_DRAIN_FETCH_TIMEOUT_MS = 2_000;
+const WEBHOOK_DRAIN_FETCH_TIMEOUT_MS = 2_000;
 
 export class WebhookUrlError extends Error {
   constructor() {
@@ -393,11 +393,7 @@ export async function setWebhookEnabled(
   db: DrizzleD1Database,
   options: { id: string; enabled: boolean; actor: Actor },
 ): Promise<boolean> {
-  const row = await db
-    .select()
-    .from(webhooks)
-    .where(eq(webhooks.id, options.id))
-    .get();
+  const row = await readWebhook(db, options.id);
   if (!row) {
     return false;
   }
@@ -424,11 +420,7 @@ export async function setWebhookUrl(
 ): Promise<boolean> {
   const url = options.url.trim();
   await assertResolvedWebhookUrl(url);
-  const row = await db
-    .select()
-    .from(webhooks)
-    .where(eq(webhooks.id, options.id))
-    .get();
+  const row = await readWebhook(db, options.id);
   if (!row) {
     return false;
   }
@@ -452,11 +444,7 @@ export async function deleteWebhook(
   db: DrizzleD1Database,
   options: { id: string; actor: Actor },
 ): Promise<boolean> {
-  const row = await db
-    .select()
-    .from(webhooks)
-    .where(eq(webhooks.id, options.id))
-    .get();
+  const row = await readWebhook(db, options.id);
   if (!row) {
     return false;
   }

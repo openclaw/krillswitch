@@ -1,21 +1,10 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
 import { clearConfigCache } from "../src/configCache";
+import { applySeed, BASE, DEV_EVAL_KEY, devLogin } from "./fixtures";
 
-const BASE = "http://localhost";
-const DEV_EVAL_KEY = "ks_clawhub_development_local";
-
-beforeAll(async () => {
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
-});
+beforeAll(applySeed);
 
 beforeEach(async () => {
   clearConfigCache();
@@ -23,18 +12,6 @@ beforeEach(async () => {
     "UPDATE flag_environments SET enabled = 1 WHERE id = 'fe_souls_dev'",
   ).run();
 });
-
-async function devLogin(persona: string): Promise<string> {
-  const response = await SELF.fetch(`${BASE}/admin/dev-login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ persona }),
-  });
-  return response.headers
-    .getSetCookie()
-    .map((entry) => entry.split(";")[0])
-    .join("; ");
-}
 
 async function mintToken(
   cookie: string,

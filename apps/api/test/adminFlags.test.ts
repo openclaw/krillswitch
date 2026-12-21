@@ -1,21 +1,10 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
 import { clearConfigCache } from "../src/configCache";
+import { applySeed, BASE, DEV_EVAL_KEY, devLogin } from "./fixtures";
 
-const BASE = "http://localhost";
-const DEV_EVAL_KEY = "ks_clawhub_development_local";
-
-beforeAll(async () => {
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
-});
+beforeAll(applySeed);
 
 beforeEach(async () => {
   clearConfigCache();
@@ -24,18 +13,6 @@ beforeEach(async () => {
     "UPDATE flag_environments SET enabled = 1 WHERE id = 'fe_souls_dev'",
   ).run();
 });
-
-async function devLogin(persona: string): Promise<string> {
-  const response = await SELF.fetch(`${BASE}/admin/dev-login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ persona }),
-  });
-  return response.headers
-    .getSetCookie()
-    .map((entry) => entry.split(";")[0])
-    .join("; ");
-}
 
 type FlagListEntry = {
   key: string;
@@ -281,6 +258,35 @@ describe("flag archive", () => {
       true,
     );
   });
+
+  it.each(["archived", "permanent"])(
+    "keeps repeat %s writes out of the audit log",
+    async (field) => {
+      const cookie = await devLogin("editor");
+      const write = (value: boolean) =>
+        SELF.fetch(archiveUrl, {
+          method: "PATCH",
+          headers: { "content-type": "application/json", cookie },
+          body: JSON.stringify({ [field]: value }),
+        });
+      const total = async () => {
+        const log = await SELF.fetch(
+          `${BASE}/admin/changelog?flagKey=souls&projectKey=clawhub`,
+          { headers: { cookie } },
+        );
+        expect(log.status).toBe(200);
+        return (await log.json<{ total: number }>()).total;
+      };
+      const before = await total();
+      try {
+        expect((await write(true)).status).toBe(200);
+        expect((await write(true)).status).toBe(200);
+        expect(await total()).toBe(before + 1);
+      } finally {
+        await write(false);
+      }
+    },
+  );
 
   it("rejects a PATCH carrying both lifecycle fields", async () => {
     const cookie = await devLogin("editor");

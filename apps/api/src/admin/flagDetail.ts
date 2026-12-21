@@ -20,7 +20,11 @@ import {
   changeLogInsert,
   snapshot,
 } from "./changeLog";
-import type { FlagCreate, FlagDetailUpdate } from "./flagDetailSchema";
+import {
+  type FlagCreate,
+  type FlagDetailUpdate,
+  semanticError,
+} from "./flagDetailSchema";
 
 function isRecord(value: JsonValue): value is Record<string, JsonValue> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -111,13 +115,7 @@ export async function loadFlagDetail(
 }
 
 function configReferencesVariation(
-  config: {
-    offVariationId: string;
-    defaultVariationId: string;
-    targets: UserTarget[];
-    rules: TargetingRule[];
-    rollout: Rollout | null;
-  },
+  config: FlagDetail["config"],
   variationId: string,
 ): boolean {
   return (
@@ -129,6 +127,15 @@ function configReferencesVariation(
       (rolloutVariation) => rolloutVariation.variationId === variationId,
     )
   );
+}
+
+function variationLookup(ids: string[]) {
+  return (index: number) => {
+    const id = ids[index];
+    if (id === undefined)
+      throw new Error("variation index out of range after validation");
+    return id;
+  };
 }
 
 export async function updateFlagDetail(
@@ -144,21 +151,20 @@ export async function updateFlagDetail(
   },
 ): Promise<UpdateOutcome> {
   const { draft } = options;
-  const flag = await loadFlagRow(db, options.projectId, options.flagKey);
-  if (!flag) {
-    return { kind: "not_found" };
-  }
   const beforeDetail = await loadFlagDetail(db, options);
-  if (!beforeDetail) {
-    return { kind: "not_found" };
-  }
+  if (!beforeDetail) return { kind: "not_found" };
+
+  const { flag } = beforeDetail;
+  const inconsistency = semanticError(flag.kind, draft);
+  if (inconsistency) return { kind: "invalid", message: inconsistency };
+
+  // Keep database order for conflict reporting, independent of the editor's sort order.
   const existing = await db
-    .select()
+    .select({ id: variations.id })
     .from(variations)
     .where(eq(variations.flagId, flag.id))
     .all();
   const existingIds = new Set(existing.map((variation) => variation.id));
-
   for (const variation of draft.variations) {
     if (variation.id && !existingIds.has(variation.id)) {
       return {
@@ -207,46 +213,24 @@ export async function updateFlagDetail(
   const resolvedIds = draft.variations.map(
     (variation) => variation.id ?? `var_${crypto.randomUUID()}`,
   );
-
+  const indexToId = variationLookup(resolvedIds);
   const statements = [];
   for (const removedId of removedIds) {
     statements.push(db.delete(variations).where(eq(variations.id, removedId)));
   }
   for (const [index, variation] of draft.variations.entries()) {
-    const id = resolvedIds[index];
-    if (id === undefined) continue;
-    if (variation.id) {
-      statements.push(
-        db
-          .update(variations)
-          .set({
-            value: variation.value,
-            name: variation.name ?? null,
-            sortOrder: index,
-          })
-          .where(eq(variations.id, id)),
-      );
-    } else {
-      statements.push(
-        db.insert(variations).values({
-          id,
-          flagId: flag.id,
-          value: variation.value,
-          name: variation.name ?? null,
-          sortOrder: index,
-        }),
-      );
-    }
+    const id = indexToId(index);
+    const fields = {
+      value: variation.value,
+      name: variation.name ?? null,
+      sortOrder: index,
+    };
+    statements.push(
+      variation.id
+        ? db.update(variations).set(fields).where(eq(variations.id, id))
+        : db.insert(variations).values({ id, flagId: flag.id, ...fields }),
+    );
   }
-
-  const indexToId = (index: number) => {
-    const id = resolvedIds[index];
-    if (id === undefined) {
-      throw new Error("variation index out of range after validation");
-    }
-    return id;
-  };
-
   const newConfig = {
     enabled: draft.enabled,
     offVariationId: indexToId(draft.offVariationIndex),
@@ -360,14 +344,7 @@ export async function createFlag(
 
   const flagId = `flag_${crypto.randomUUID()}`;
   const variationIds = draft.variations.map(() => `var_${crypto.randomUUID()}`);
-  const indexToId = (index: number) => {
-    const id = variationIds[index];
-    if (id === undefined) {
-      throw new Error("variation index out of range after validation");
-    }
-    return id;
-  };
-
+  const indexToId = variationLookup(variationIds);
   const statements = [
     db.insert(flags).values({
       id: flagId,
@@ -418,76 +395,38 @@ export async function createFlag(
   return { kind: "ok" };
 }
 
-/** Reversible lifecycle step before deletion: archived flags leave admin
- *  lists but keep serving evaluations, so SDKs never lose a value. */
-export async function setFlagArchived(
-  db: DrizzleD1Database,
-  options: {
-    projectId: string;
-    flagKey: string;
-    archived: boolean;
-    actor: Actor;
-    projectKey: string;
-  },
-): Promise<boolean> {
-  const flag = await loadFlagRow(db, options.projectId, options.flagKey);
-  if (!flag) {
-    return false;
-  }
-  if (flag.archived === options.archived) {
-    return true;
-  }
-  await db.batch([
-    db
-      .update(flags)
-      .set({ archived: options.archived })
-      .where(eq(flags.id, flag.id)),
-    changeLogInsert(db, {
-      actor: options.actor,
-      action: options.archived ? "flag.archive" : "flag.restore",
-      projectKey: options.projectKey,
-      flagKey: options.flagKey,
-      target: `${options.projectKey}/${options.flagKey}`,
-      before: { archived: flag.archived },
-      after: { archived: options.archived },
-    }),
-  ]);
-  return true;
-}
+const lifecycleActions = {
+  archived: { on: "flag.archive", off: "flag.restore" },
+  permanent: { on: "flag.permanent", off: "flag.temporary" },
+} as const;
 
-/** Lifecycle marking: permanent flags (kill switches, config knobs) are
- *  exempt from staleness reporting; temporary is the default expectation
- *  that a flag eventually leaves the codebase. */
-export async function setFlagPermanent(
+export async function setFlagLifecycle(
   db: DrizzleD1Database,
   options: {
     projectId: string;
     flagKey: string;
-    permanent: boolean;
     actor: Actor;
     projectKey: string;
+    field: keyof typeof lifecycleActions;
+    value: boolean;
   },
 ): Promise<boolean> {
-  const flag = await loadFlagRow(db, options.projectId, options.flagKey);
-  if (!flag) {
-    return false;
-  }
-  if (flag.permanent === options.permanent) {
-    return true;
-  }
+  const { projectId, flagKey, actor, projectKey, field, value } = options;
+  const flag = await loadFlagRow(db, projectId, flagKey);
+  if (!flag) return false;
+  if (flag[field] === value) return true;
+
+  const after = { [field]: value };
   await db.batch([
-    db
-      .update(flags)
-      .set({ permanent: options.permanent })
-      .where(eq(flags.id, flag.id)),
+    db.update(flags).set(after).where(eq(flags.id, flag.id)),
     changeLogInsert(db, {
-      actor: options.actor,
-      action: options.permanent ? "flag.permanent" : "flag.temporary",
-      projectKey: options.projectKey,
-      flagKey: options.flagKey,
-      target: `${options.projectKey}/${options.flagKey}`,
-      before: { permanent: flag.permanent },
-      after: { permanent: options.permanent },
+      actor,
+      action: lifecycleActions[field][value ? "on" : "off"],
+      projectKey,
+      flagKey,
+      target: `${projectKey}/${flagKey}`,
+      before: { [field]: flag[field] },
+      after,
     }),
   ]);
   return true;
