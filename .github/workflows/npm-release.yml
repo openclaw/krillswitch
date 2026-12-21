@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NODE_VERSION: 24.22.1
+  NODE_VERSION: 24.24.0
 
 jobs:
   prepare:
@@ -134,7 +134,7 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          npm install --global npm@11.20.0
+          npm install --global npm@11.21.3
           env -u NPM_TOKEN -u NODE_AUTH_TOKEN node scripts/sdk-release.mjs publish release-artifacts
 
   release:
