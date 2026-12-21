@@ -20,7 +20,7 @@ const ROLE_META: Record<RoleKey, { description: string; icon: ReactNode }> = {
     icon: <ShieldIcon />,
   },
   editor: {
-    description: "Create and manage flags and projects",
+    description: "Create and edit feature flags",
     icon: <PencilIcon />,
   },
   viewer: {
