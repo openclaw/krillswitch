@@ -25,6 +25,7 @@ import { EmptyState } from "../components/EmptyState";
 import { Pagination } from "../components/Pagination";
 import { BlockSkeleton, TableSkeleton } from "../components/Skeleton";
 import { TableFrame } from "../components/TableFrame";
+import { formatDate, formatLogTime } from "../dates";
 
 const PAGE_SIZE = 10;
 
@@ -47,19 +48,6 @@ function parseRole(value: string): AdminRole | null {
   return value === "admin" || value === "editor" || value === "viewer"
     ? value
     : null;
-}
-
-function formatDate(timestamp: number | null): string {
-  return timestamp ? new Date(timestamp).toLocaleDateString() : "never";
-}
-
-function formatWhen(timestamp: string): string {
-  return new Date(timestamp).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 export function MemberProfilePage({ me }: { me: Me }) {
@@ -304,7 +292,7 @@ function AuditHistorySection({ userId }: { userId: string }) {
                         to={`/changelog/${encodeURIComponent(entry.id)}`}
                         aria-label={`View details: ${actionLabel(entry.action)} on ${entry.target}`}
                       >
-                        {formatWhen(entry.createdAt)}
+                        {formatLogTime(entry.createdAt)}
                       </Link>
                     </td>
                     <td className="td-action">{actionLabel(entry.action)}</td>

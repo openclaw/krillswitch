@@ -41,7 +41,7 @@ Every evaluation needs a stable context key. The key can represent a user, works
 }
 ```
 
-Attributes may be strings, numbers, or booleans. They are used only by exact-match targeting rules.
+Attributes may be strings, numbers, or booleans. Flags and project segments can match them with [targeting operators](targeting.md).
 
 ## Evaluation order
 
@@ -49,7 +49,7 @@ KrillSwitch evaluates each flag in a fixed order:
 
 1. Disabled flag → off variation.
 2. Exact context-key target → targeted variation.
-3. First matching attribute rule → rule variation.
+3. First matching attribute or segment rule → rule variation.
 4. Deterministic percentage split → rollout variation.
 5. Default variation.
 

@@ -1,15 +1,7 @@
 import { Link } from "react-router";
 import type { ChangeLogEntry } from "../api";
 import { actionLabel } from "../changeLogActions";
-
-export function formatLogTime(timestamp: string): string {
-  return new Date(timestamp).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
+import { formatLogTime } from "../dates";
 
 // The level chip is the action verb; destructive actions read as warnings.
 function logLevel(action: string): "warn" | "info" {

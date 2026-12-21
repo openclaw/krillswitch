@@ -8,7 +8,7 @@ description: Run KrillSwitch locally, sign in with a development persona, and ev
 ## Requirements
 
 - Node.js 22.22 or newer
-- Corepack and pnpm 11.24.0
+- Corepack and the pnpm version pinned in `package.json`
 - No Cloudflare account for local development
 
 ## Start the local stack
@@ -42,6 +42,8 @@ curl -sS -X POST http://localhost:8799/v1/eval \
   -H 'Content-Type: application/json' \
   -d '{"context":{"key":"some-user"}}'
 ```
+
+The response contains all four seeded flags. This excerpt shows `souls`.
 
 ```json
 {
