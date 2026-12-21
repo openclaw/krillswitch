@@ -60,11 +60,8 @@ copying it, upstream fixes arrive with the bump.
 
 ## Color
 
-OKLCH, restrained strategy: layered neutral surfaces, one cobalt accent for
-primary actions/selection/focus, semantic state colors only where state
-exists. The KrillSwitch ember accent is pinned over Carapace's coral so the
-product keeps its identity; green still means "flag ON" and the danger tone
-still means destructive.
+KrillSwitch uses an ember accent for actions, selection and focus. Green marks
+enabled flags. Reserve the danger color for destructive actions and errors.
 
 Surface layering (three depths): `--bg` is the canvas, `--surface` is a raised
 panel/table/input that lifts off it with `--shadow-panel`, `--surface-muted`
@@ -78,11 +75,8 @@ Accent: `--accent` (fill for primary buttons/active states), `--accent-text`
 (accent-colored text on bg, ≥4.5:1), `--accent-soft` (selected-row / active-nav
 tint), `--accent-ring` (focus glow).
 
-State: each has a legible `-fg` plus a tinted `-bg`. `--ok` (green) for flag
-ON, `--warn` (amber), `--danger` (red). `--danger-solid` backs destructive
-buttons with white text in both themes. Flag OFF uses neutral ink, never red.
-
-Controls: `--control-track` / `--control-knob` (toggle), `--row-hover`.
+Use `--ok` for enabled flags and neutral ink for disabled flags. Carapace
+styles the `oc-switch` checkbox. Tables use `--row-hover` for pointer feedback.
 
 ## Typography
 
@@ -118,12 +112,10 @@ variations, then a collapsible Targeting section, then Save at the bottom.
 - Buttons: 32px height, 6px radius, subtle shadow. Accent fill for the single
   primary action per view; quiet (surface + border) for everything else;
   danger fill only for destructive confirms. Active nudges 0.5px down.
-- Theme toggle: 3-segment control (system / light / dark) with icons, in the
-  topbar, `aria-pressed` per option.
-- Flag state: the flags table shows On/Off read-only with a chevron link to the
-  flag page; on/off (and everything else) is changed there, never inline in the
-  table. The flag page uses an explicit ON/OFF switch with the state word beside
-  it, tokenized track/knob, never a bare unlabeled switch.
+- The topbar button cycles through light, dark and system modes. Its accessible
+  label names both the current and next mode.
+- Editors and admins can toggle active flags in the table or on the flag page.
+  Production changes open a confirmation dialog. Viewers see the state as text.
 - Badges: role and environment chips, pill radius, `--surface-muted` fill;
   role chips tint with their semantic color.
 - Inputs: 32px, `--line-strong` border, accent border + 3px ring on focus;
@@ -140,14 +132,11 @@ variations, then a collapsible Targeting section, then Save at the bottom.
   an optional primary CTA. First-use states teach and lead to the next action
   ("Create your first project/flag"); "no results" states drop the icon and
   offer "Clear filters"; read-only roles get the explanation without a CTA.
-- Mutating actions live on dedicated pages, not inline forms or row controls:
-  new project, new environment, new flag, edit flag, mint token, and change
-  role each have their own route. List rows and empty-state CTAs link out to
-  them; a minted token's once-only secret is revealed on its page.
+- Project, environment and flag creation, flag details, token minting and role
+  changes have dedicated routes. A newly minted token appears once on its page.
 - Confirm modal (`ConfirmDialog`, Radix AlertDialog): destructive, hard-to-undo
   actions (delete flag, delete environment, revoke token, rotate eval key)
-  confirm in a focus-trapped modal with a danger-filled confirm button. The one
-  sanctioned modal; everything else is a page.
+  confirm in a focus-trapped modal with a danger-filled confirm button.
 - Table rows that map to a destination are fully clickable via the stretched-
   link pattern (the row's primary link covers the row; it stays a real,
   focusable anchor). Projects → project, flags → flag page, members → role page.

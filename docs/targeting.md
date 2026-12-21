@@ -7,7 +7,7 @@ description: Target identities, match attributes, and assign stable percentage c
 
 ## Precedence
 
-Targeting is intentionally simple: exact identities first, exact attribute rules second, deterministic splits third. Earlier dimensions win.
+Enabled flags check exact context keys, then ordered attribute and segment rules, then the percentage split. The first match wins. Without a match, the flag serves its default variation.
 
 ## Context targets
 
@@ -17,7 +17,7 @@ Good uses include a QA account, a known workspace, or an early-access customer.
 
 ## Attribute rules
 
-A rule matches one context attribute against a list of exact values. Rules are evaluated in order; the first match wins.
+A rule compares one context attribute with its configured values. Omitting `operator` selects `in`.
 
 Only attributes present on the context itself count. Missing attributes never match, including with `not_in`; inherited JavaScript properties are not targeting data. Likewise, an unknown or deleted segment never matches, even when its key is `constructor`.
 
@@ -29,7 +29,13 @@ Only attributes present on the context itself count. Missing attributes never ma
 }
 ```
 
-KrillSwitch does not coerce types. The number `1`, string `"1"`, and boolean `true` are distinct values.
+| Operator | Match |
+| --- | --- |
+| `in`, `not_in` | Exact membership or exclusion. The number `1`, string `"1"` and boolean `true` are distinct. |
+| `contains`, `starts_with`, `ends_with` | A string attribute contains, starts with or ends with any listed value. |
+| `gt`, `gte`, `lt`, `lte` | Compare numbers or numeric strings against one threshold. |
+| `semver_gt`, `semver_lt` | Compare one to three numeric version components. A leading `v`, prerelease labels and build metadata are ignored. |
+| `before`, `after` | Compare date strings or Unix timestamps in milliseconds against one threshold. |
 
 ## Segment rules
 
