@@ -1,46 +1,15 @@
 import { SELF } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
 import { clearConfigCache } from "../src/configCache";
+import { applySeed, BASE, devLogin, jsonInit } from "./fixtures";
 
-const BASE = "http://localhost";
-
-beforeAll(async () => {
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
-});
-
-async function devLogin(persona: string): Promise<string> {
-  const response = await SELF.fetch(`${BASE}/admin/dev-login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ persona }),
-  });
-  return response.headers
-    .getSetCookie()
-    .map((entry) => entry.split(";")[0])
-    .join("; ");
-}
+beforeAll(applySeed);
 
 async function me(cookie: string) {
   const response = await SELF.fetch(`${BASE}/admin/me`, {
     headers: { cookie },
   });
   return response.json<{ user: { id: string }; role: string | null }>();
-}
-
-function jsonInit(cookie: string, method: string, body?: unknown) {
-  return {
-    method,
-    headers: { cookie, "content-type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  };
 }
 
 describe("role grant management", () => {
@@ -279,17 +248,15 @@ describe("project, environment, and key management", () => {
 
   it("rotates an eval key: old fails, new serves", async () => {
     const admin = await devLogin("admin");
-    const before = await (
-      await SELF.fetch(`${BASE}/admin/projects/nautilus/keys`, {
-        headers: { cookie: admin },
-      })
-    ).json<{ keys: { environmentKey: string; evalKey: string }[] }>();
-    const oldKey = before.keys.find(
-      (entry) => entry.environmentKey === "staging",
-    )?.evalKey;
+    const created = await SELF.fetch(
+      `${BASE}/admin/projects/clawhub/environments`,
+      jsonInit(admin, "POST", { key: "rotation", name: "Rotation" }),
+    );
+    expect(created.status).toBe(201);
+    const { evalKey: oldKey } = await created.json<{ evalKey: string }>();
 
     const rotated = await SELF.fetch(
-      `${BASE}/admin/projects/nautilus/environments/staging/keys/rotate`,
+      `${BASE}/admin/projects/clawhub/environments/rotation/keys/rotate`,
       jsonInit(admin, "POST"),
     );
     expect(rotated.status).toBe(200);

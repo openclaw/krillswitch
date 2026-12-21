@@ -1,21 +1,10 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
 import { clearConfigCache } from "../src/configCache";
+import { applySeed, DEV_EVAL_KEY } from "./fixtures";
 
-const DEV_EVAL_KEY = "ks_clawhub_development_local";
 const BULK_PATH = "/ofrep/v1/evaluate/flags";
-
-async function applySeed(): Promise<void> {
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
-}
 
 async function postOfrep(options: {
   evalKey?: string;
@@ -50,9 +39,7 @@ type OfrepFlag = {
   variant: string;
 };
 
-beforeAll(async () => {
-  await applySeed();
-});
+beforeAll(applySeed);
 
 beforeEach(async () => {
   clearConfigCache();
@@ -112,6 +99,9 @@ describe("POST /ofrep/v1/evaluate/flags (bulk)", () => {
       headers: { "if-none-match": etag ?? "" },
     });
     expect(second.status).toBe(304);
+    expect(second.headers.get("etag")).toBe(etag);
+    expect(second.headers.get("cache-control")).toBe("private, no-store");
+    expect(await second.text()).toBe("");
   });
 
   it("rejects a missing eval key with 401", async () => {

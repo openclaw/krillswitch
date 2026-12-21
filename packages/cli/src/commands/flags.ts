@@ -1,10 +1,9 @@
 import type { FlagKind, JsonValue } from "@openclaw/krillswitch-core";
-import type { KrillswitchClient } from "../client";
+import { flagsBase, type KrillswitchClient } from "../client";
 import { CliUsageError } from "../errors";
 import type {
   FlagsCreateOptions,
   FlagsTargetingOptions,
-  FlagsToggleOptions,
   ProjectEnvOptions,
 } from "../options";
 import {
@@ -37,22 +36,15 @@ type FlagDetail = {
     enabled: boolean;
     offVariationId: string;
     defaultVariationId: string;
-    targets: { variationId: string; contextKeys: string[] }[];
-    rules: {
-      variationId: string;
-      attribute: string;
-      values: (string | number | boolean)[];
-    }[];
-    rollout: { variations: { variationId: string; weight: number }[] } | null;
   };
 };
 
-const KINDS: FlagKind[] = ["boolean", "string", "number", "json"];
+export const FLAG_KINDS: FlagKind[] = ["boolean", "string", "number", "json"];
 
 function parseKind(raw: string): FlagKind {
-  const kind = KINDS.find((candidate) => candidate === raw);
+  const kind = FLAG_KINDS.find((candidate) => candidate === raw);
   if (!kind) {
-    throw new CliUsageError(`--kind must be one of ${KINDS.join(", ")}`);
+    throw new CliUsageError(`--kind must be one of ${FLAG_KINDS.join(", ")}`);
   }
   return kind;
 }
@@ -93,11 +85,6 @@ const LIST_COLUMNS: Column<FlagListEntry>[] = [
   { header: "KIND", value: (f) => f.kind },
   { header: "STATE", value: (f) => (f.enabled ? "on" : "off") },
 ];
-
-function flagsBase(options: ProjectEnvOptions): string {
-  const { project, env } = options;
-  return `/admin/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/flags`;
-}
 
 export async function flagsList(
   client: KrillswitchClient,
@@ -166,38 +153,23 @@ function variationRoleLabel(
   row: { number: number; variation: Variation },
   detail: FlagDetail,
 ): string {
-  const role = variationRole(row.variation, detail);
-  return role ?? `option ${row.number}`;
-}
-
-function variationRole(
-  variation: Variation,
-  detail: FlagDetail,
-): string | null {
+  const { variation } = row;
   const roles = [
     variation.id === detail.config.defaultVariationId ? "default" : "",
     variation.id === detail.config.offVariationId ? "off" : "",
   ].filter(Boolean);
-  return roles.length > 0 ? roles.join(", ") : null;
+  return roles.join(", ") || `option ${row.number}`;
 }
 
 export async function flagsToggle(
   client: KrillswitchClient,
-  options: FlagsToggleOptions,
+  options: ProjectEnvOptions,
   flagKey: string,
+  enabled: boolean,
 ): Promise<void> {
-  const { on, off } = options;
-  if (on === off) {
-    throw new CliUsageError(
-      [
-        "flags toggle needs exactly one of --on / --off",
-        "Usage: krillswitch flags toggle <key> -p <project> -e <env> --on|--off",
-      ].join("\n"),
-    );
-  }
   const result = await client.request<{ flag: FlagListEntry }>(
     `${flagsBase(options)}/${encodeURIComponent(flagKey)}`,
-    { method: "PATCH", body: { enabled: on } },
+    { method: "PATCH", body: { enabled } },
   );
   if (wantsJson(options)) {
     printJson(result);
@@ -260,9 +232,7 @@ export async function flagsCreate(
     kind,
     variations,
     defaultVariationIndex: Number(options.defaultIndex ?? "0"),
-    offVariationIndex: Number(
-      options.offIndex ?? String(variations.length - 1),
-    ),
+    offVariationIndex: Number(options.offIndex ?? variations.length - 1),
     enabled: options.enabled,
   };
   const result = await client.request<{ created: string }>(
@@ -321,9 +291,7 @@ function readSpec(options: FlagsTargetingOptions): TargetingSpec {
   }
 }
 
-// Replaces the environment's targeting wholesale from the spec, preserving the
-// flag's variations and its default/off selection. Omitted spec keys clear
-// that dimension. Read `flags get --json` first to preserve existing rules.
+// A PUT clears omitted targeting dimensions but must retain the current variations.
 export async function flagsTargetingSet(
   client: KrillswitchClient,
   options: FlagsTargetingOptions,

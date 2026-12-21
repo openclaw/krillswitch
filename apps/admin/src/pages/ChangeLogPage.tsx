@@ -32,14 +32,6 @@ export function ChangeLogPage() {
     write("page", nextPage > 1 ? String(nextPage) : "");
     setSearchParams(params, { replace: true });
   }
-  function changeProjectFilter(value: string) {
-    updateParams({ project: value });
-  }
-  function changeFlagFilter(value: string) {
-    updateParams({ flag: value });
-  }
-  const setPage = (nextPage: number) => updateParams({ page: nextPage });
-
   // Distinct key from the paginated Projects list (different cache shape).
   // First page of projects is plenty for the filter combobox.
   const projects = useQuery({
@@ -100,7 +92,7 @@ export function ChangeLogPage() {
             ariaLabel="Filter by project"
             placeholder="All projects"
             value={projectFilter}
-            onChange={changeProjectFilter}
+            onChange={(project) => updateParams({ project })}
             options={projectOptions}
             emptyLabel="No projects"
           />
@@ -108,7 +100,7 @@ export function ChangeLogPage() {
             ariaLabel="Filter by flag"
             placeholder="All flags"
             value={flagFilter}
-            onChange={changeFlagFilter}
+            onChange={(flag) => updateParams({ flag })}
             options={flagOptions}
             emptyLabel="No flags"
           />
@@ -126,10 +118,7 @@ export function ChangeLogPage() {
               <button
                 type="button"
                 className="oc-action oc-action-secondary"
-                onClick={() => {
-                  changeProjectFilter("");
-                  changeFlagFilter("");
-                }}
+                onClick={() => updateParams({ project: "", flag: "" })}
               >
                 Clear filters
               </button>
@@ -145,7 +134,11 @@ export function ChangeLogPage() {
       {log.isSuccess && entries.length > 0 && (
         <>
           <ChangeStream entries={entries} />
-          <Pagination page={page} pageCount={pageCount} onPage={setPage} />
+          <Pagination
+            page={page}
+            pageCount={pageCount}
+            onPage={(page) => updateParams({ page })}
+          />
         </>
       )}
     </section>

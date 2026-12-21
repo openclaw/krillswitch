@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
-  mkdirSync,
+  mkdtempSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -15,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { resolveProjectEnvChoice } from "../src/choices";
 import { KrillswitchClient } from "../src/client";
 import { configSet, configShow } from "../src/commands/configCommand";
@@ -35,6 +36,26 @@ type CliProcessResult = {
 const CLI_SOURCE_ARGS = ["--import", "tsx", "src/index.ts"];
 const CLI_PROCESS_TIMEOUT_MS = 10_000;
 const CLI_TEST_TIMEOUT_MS = 20_000;
+
+function testDirectory(): string {
+  const dir = mkdtempSync(join(tmpdir(), "krillswitch-test-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function runSource(args: string[], env: NodeJS.ProcessEnv = {}) {
+  return spawnSync(process.execPath, [...CLI_SOURCE_ARGS, ...args], {
+    cwd: new URL("..", import.meta.url),
+    encoding: "utf8",
+    timeout: CLI_PROCESS_TIMEOUT_MS,
+    env: {
+      ...process.env,
+      KRILLSWITCH_TOKEN: "",
+      KRILLSWITCH_CONFIG: "/does/not/exist.json",
+      ...env,
+    },
+  });
+}
 
 function ttyPassThrough(): PassThrough {
   const stream = new PassThrough();
@@ -179,15 +200,7 @@ function flagDetailResponse(): object {
 
 describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   it("prints help successfully without requiring auth", () => {
-    const result = spawnSync("node", [...CLI_SOURCE_ARGS, "--help"], {
-      cwd: new URL("..", import.meta.url),
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        KRILLSWITCH_TOKEN: "",
-        KRILLSWITCH_CONFIG: "/does/not/exist.json",
-      },
-    });
+    const result = runSource(["--help"]);
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("manage feature flags from the terminal");
@@ -201,15 +214,7 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("prints a framed error when flags list is missing project and env", () => {
-    const result = spawnSync("node", [...CLI_SOURCE_ARGS, "flags", "list"], {
-      cwd: new URL("..", import.meta.url),
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        KRILLSWITCH_TOKEN: "",
-        KRILLSWITCH_CONFIG: "/does/not/exist.json",
-      },
-    });
+    const result = runSource(["flags", "list"]);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("✕  No access token\n");
@@ -228,15 +233,7 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("shows the project subcommand when only the group is provided", () => {
-    const result = spawnSync("node", [...CLI_SOURCE_ARGS, "projects"], {
-      cwd: new URL("..", import.meta.url),
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        KRILLSWITCH_TOKEN: "",
-        KRILLSWITCH_CONFIG: "/does/not/exist.json",
-      },
-    });
+    const result = runSource(["projects"]);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("✕  Projects\n");
@@ -247,20 +244,9 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("completes partial root commands", () => {
-    const result = spawnSync(
-      "node",
-      [...CLI_SOURCE_ARGS, "__complete", "1", "--", "li"],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-          KRILLSWITCH_COMPLETION_BIN: "/tmp/krillswitch-cli-bin/krillswitch",
-        },
-      },
-    );
+    const result = runSource(["__complete", "1", "--", "li"], {
+      KRILLSWITCH_COMPLETION_BIN: "/tmp/krillswitch-cli-bin/krillswitch",
+    });
 
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("list\n");
@@ -268,20 +254,9 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("completes nested subcommands", () => {
-    const result = spawnSync(
-      "node",
-      [...CLI_SOURCE_ARGS, "__complete", "2", "--", "flags", "l"],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-          KRILLSWITCH_COMPLETION_BIN: "/tmp/krillswitch-cli-bin/krillswitch",
-        },
-      },
-    );
+    const result = runSource(["__complete", "2", "--", "flags", "l"], {
+      KRILLSWITCH_COMPLETION_BIN: "/tmp/krillswitch-cli-bin/krillswitch",
+    });
 
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("list\n");
@@ -289,19 +264,7 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("prints zsh completion setup", () => {
-    const result = spawnSync(
-      "node",
-      [...CLI_SOURCE_ARGS, "completion", "zsh"],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-        },
-      },
-    );
+    const result = runSource(["completion", "zsh"]);
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("_krillswitch()");
@@ -310,38 +273,17 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("installs zsh completion into an rc file once", () => {
-    const dir = join(tmpdir(), `krillswitch-test-${crypto.randomUUID()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = testDirectory();
     const rcFile = join(dir, ".zshrc");
     writeFileSync(rcFile, "# existing config\n");
 
-    const first = spawnSync(
-      "node",
-      [...CLI_SOURCE_ARGS, "completion", "install", "zsh", "--rc-file", rcFile],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-          KRILLSWITCH_COMPLETION_BIN: "/tmp/krillswitch-cli-bin/krillswitch",
-        },
-      },
+    const first = runSource(
+      ["completion", "install", "zsh", "--rc-file", rcFile],
+      { KRILLSWITCH_COMPLETION_BIN: "/tmp/krillswitch-cli-bin/krillswitch" },
     );
-    const second = spawnSync(
-      "node",
-      [...CLI_SOURCE_ARGS, "completion", "install", "zsh", "--rc-file", rcFile],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-          KRILLSWITCH_COMPLETION_BIN: "/tmp/krillswitch-cli-bin/krillswitch",
-        },
-      },
+    const second = runSource(
+      ["completion", "install", "zsh", "--rc-file", rcFile],
+      { KRILLSWITCH_COMPLETION_BIN: "/tmp/krillswitch-cli-bin/krillswitch" },
     );
 
     const content = readFileSync(rcFile, "utf8");
@@ -358,15 +300,9 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("explains how to recover when live choices cannot be listed", () => {
-    const result = spawnSync("node", [...CLI_SOURCE_ARGS, "flags", "list"], {
-      cwd: new URL("..", import.meta.url),
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        KRILLSWITCH_TOKEN: "ksat_test",
-        KRILLSWITCH_URL: "http://127.0.0.1:9",
-        KRILLSWITCH_CONFIG: "/does/not/exist.json",
-      },
+    const result = runSource(["flags", "list"], {
+      KRILLSWITCH_TOKEN: "ksat_test",
+      KRILLSWITCH_URL: "http://127.0.0.1:9",
     });
 
     expect(result.status).toBe(1);
@@ -385,15 +321,7 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("shows recovery when flags get cannot choose project and env", () => {
-    const result = spawnSync("node", [...CLI_SOURCE_ARGS, "flags", "get"], {
-      cwd: new URL("..", import.meta.url),
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        KRILLSWITCH_TOKEN: "",
-        KRILLSWITCH_CONFIG: "/does/not/exist.json",
-      },
-    });
+    const result = runSource(["flags", "get"]);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("✕  No access token\n");
@@ -463,15 +391,7 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("shows recovery when flags toggle cannot choose project and env", () => {
-    const result = spawnSync("node", [...CLI_SOURCE_ARGS, "flags", "toggle"], {
-      cwd: new URL("..", import.meta.url),
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        KRILLSWITCH_TOKEN: "",
-        KRILLSWITCH_CONFIG: "/does/not/exist.json",
-      },
-    });
+    const result = runSource(["flags", "toggle"]);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("✕  No access token\n");
@@ -486,19 +406,7 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("treats flags list positional project as a missing env error", () => {
-    const result = spawnSync(
-      "node",
-      [...CLI_SOURCE_ARGS, "flags", "list", "clawhub"],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-        },
-      },
-    );
+    const result = runSource(["flags", "list", "clawhub"]);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("✕  No access token\n");
@@ -902,19 +810,13 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("formats parser syntax errors without placeholder names", () => {
-    const result = spawnSync(
-      "node",
-      [...CLI_SOURCE_ARGS, "flags", "list", "clawhub", "development", "extra"],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-        },
-      },
-    );
+    const result = runSource([
+      "flags",
+      "list",
+      "clawhub",
+      "development",
+      "extra",
+    ]);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(
@@ -929,19 +831,7 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("shows allowed values when a required option has a fixed set", () => {
-    const result = spawnSync(
-      "node",
-      [...CLI_SOURCE_ARGS, "flags", "create", "demo-flag", "-p", "clawhub"],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-        },
-      },
-    );
+    const result = runSource(["flags", "create", "demo-flag", "-p", "clawhub"]);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("flags create needs --kind");
@@ -956,19 +846,7 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("explains missing free-form flag create inputs", () => {
-    const missingKey = spawnSync(
-      "node",
-      [...CLI_SOURCE_ARGS, "flags", "create"],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-        },
-      },
-    );
+    const missingKey = runSource(["flags", "create"]);
 
     expect(missingKey.status).toBe(1);
     expect(missingKey.stderr).toContain("flags create needs <key>");
@@ -977,28 +855,15 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
     );
     expect(missingKey.stdout).toBe("");
 
-    const missingVariation = spawnSync(
-      "node",
-      [
-        ...CLI_SOURCE_ARGS,
-        "flags",
-        "create",
-        "demo-flag",
-        "-p",
-        "clawhub",
-        "--kind",
-        "string",
-      ],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-        },
-      },
-    );
+    const missingVariation = runSource([
+      "flags",
+      "create",
+      "demo-flag",
+      "-p",
+      "clawhub",
+      "--kind",
+      "string",
+    ]);
 
     expect(missingVariation.status).toBe(1);
     expect(missingVariation.stderr).toContain(
@@ -1010,29 +875,35 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
     expect(missingVariation.stdout).toBe("");
   });
 
-  it("shows available states when flags toggle is missing on or off", () => {
-    const result = spawnSync(
-      "node",
-      [
-        ...CLI_SOURCE_ARGS,
-        "flags",
-        "toggle",
-        "cli-banner",
-        "-p",
-        "clawhub",
-        "-e",
-        "development",
-      ],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-        },
-      },
+  it("rejects conflicting toggle states before making a request", () => {
+    const result = runSource([
+      "flags",
+      "toggle",
+      "souls",
+      "-p",
+      "demo",
+      "-e",
+      "dev",
+      "--on",
+      "--off",
+    ]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "flags toggle needs exactly one of --on / --off",
     );
+    expect(result.stdout).toBe("");
+  });
+
+  it("shows available states when flags toggle is missing on or off", () => {
+    const result = runSource([
+      "flags",
+      "toggle",
+      "cli-banner",
+      "-p",
+      "clawhub",
+      "-e",
+      "development",
+    ]);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("flags toggle needs --on or --off");
@@ -1045,19 +916,7 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("shows usage when a required option has no live choices", () => {
-    const result = spawnSync(
-      "node",
-      [...CLI_SOURCE_ARGS, "eval", "-p", "clawhub", "-e", "development"],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-        },
-      },
-    );
+    const result = runSource(["eval", "-p", "clawhub", "-e", "development"]);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("eval needs --key");
@@ -1072,29 +931,16 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   });
 
   it("explains missing targeting JSON", () => {
-    const result = spawnSync(
-      "node",
-      [
-        ...CLI_SOURCE_ARGS,
-        "flags",
-        "targeting",
-        "set",
-        "cli-banner",
-        "-p",
-        "clawhub",
-        "-e",
-        "development",
-      ],
-      {
-        cwd: new URL("..", import.meta.url),
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          KRILLSWITCH_TOKEN: "",
-          KRILLSWITCH_CONFIG: "/does/not/exist.json",
-        },
-      },
-    );
+    const result = runSource([
+      "flags",
+      "targeting",
+      "set",
+      "cli-banner",
+      "-p",
+      "clawhub",
+      "-e",
+      "development",
+    ]);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("flags targeting set needs --targeting");
@@ -1128,8 +974,7 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
     expect(result.stdout).toContain("manage feature flags from the terminal");
     expect(result.stderr).toBe("");
 
-    const dir = join(tmpdir(), `krillswitch-test-${crypto.randomUUID()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = testDirectory();
     const shimPath = join(dir, "krillswitch");
     symlinkSync(
       join(new URL("..", import.meta.url).pathname, "dist/index.js"),
@@ -1204,8 +1049,7 @@ describe("resolveConfig precedence", () => {
   });
 
   it("reads an onboarded token reference from secure storage", async () => {
-    const dir = join(tmpdir(), `krillswitch-test-${crypto.randomUUID()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = testDirectory();
     const configPath = join(dir, "config.json");
     writeFileSync(
       configPath,
@@ -1342,77 +1186,45 @@ describe("Cloudflare Access service token", () => {
 });
 
 describe("API fetch timeout", () => {
-  it("aborts a hung request so the CLI returns an error", async () => {
-    vi.stubGlobal(
-      "fetch",
-      async (_input: string | URL | Request, init?: RequestInit) => {
-        const signal = init?.signal;
-        if (!signal) {
-          return await new Promise<Response>(() => {});
-        }
-        return await new Promise<Response>((_resolve, reject) => {
-          const abort = () => {
-            reject(
-              new DOMException("The operation was aborted.", "AbortError"),
-            );
-          };
-          if (signal.aborted) {
-            abort();
-            return;
-          }
-          signal.addEventListener("abort", abort, { once: true });
-        });
-      },
-    );
-
-    await expect(
-      new KrillswitchClient(
-        {
-          baseUrl: "https://silent.example",
-          token: "ksat_test",
-        },
-        20,
-      ).request("/admin/projects"),
-    ).rejects.toThrow("request to https://silent.example timed out after 20ms");
-  }, 3_000);
-
-  it("honors KRILLSWITCH_TIMEOUT_MS for hung requests", async () => {
-    vi.stubEnv("KRILLSWITCH_TIMEOUT_MS", "20");
-    vi.stubGlobal(
-      "fetch",
-      async (_input: string | URL | Request, init?: RequestInit) => {
-        const signal = init?.signal;
-        if (!signal) {
-          return await new Promise<Response>(() => {});
-        }
-        return await new Promise<Response>((_resolve, reject) => {
-          const abort = () => {
-            reject(
-              new DOMException("The operation was aborted.", "AbortError"),
-            );
-          };
-          if (signal.aborted) {
-            abort();
-            return;
-          }
-          signal.addEventListener("abort", abort, { once: true });
-        });
-      },
-    );
-
-    await expect(
-      new KrillswitchClient({
-        baseUrl: "https://silent.example",
-        token: "ksat_test",
-      }).request("/admin/projects"),
-    ).rejects.toThrow("request to https://silent.example timed out after 20ms");
-  }, 3_000);
+  it.each(["argument", "environment"])(
+    "aborts a hung request using the %s timeout",
+    async (source) => {
+      vi.useFakeTimers();
+      try {
+        if (source === "environment")
+          vi.stubEnv("KRILLSWITCH_TIMEOUT_MS", "20");
+        vi.stubGlobal(
+          "fetch",
+          (_input: unknown, init: RequestInit) =>
+            new Promise<Response>((_, reject) => {
+              init.signal?.addEventListener(
+                "abort",
+                () => reject(new Error("aborted")),
+                { once: true },
+              );
+            }),
+        );
+        const client = new KrillswitchClient(
+          { baseUrl: "https://silent.example", token: "ksat_test" },
+          source === "argument" ? 20 : undefined,
+        );
+        const result = expect(
+          client.request("/admin/projects"),
+        ).rejects.toThrow(
+          "request to https://silent.example timed out after 20ms",
+        );
+        await vi.advanceTimersByTimeAsync(20);
+        await result;
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });
 
 describe("config commands", () => {
   it("stores base URL changes in the config file", async () => {
-    const dir = join(tmpdir(), `krillswitch-test-${crypto.randomUUID()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = testDirectory();
     const configPath = join(dir, "config.json");
 
     await configSet(
@@ -1437,8 +1249,7 @@ describe("config commands", () => {
   });
 
   it("stores access tokens in secure storage without writing the secret", async () => {
-    const dir = join(tmpdir(), `krillswitch-test-${crypto.randomUUID()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = testDirectory();
     const configPath = join(dir, "config.json");
     writeFileSync(
       configPath,
@@ -1485,8 +1296,7 @@ describe("config commands", () => {
   });
 
   it("clears mismatched token references when only the base URL changes", async () => {
-    const dir = join(tmpdir(), `krillswitch-test-${crypto.randomUUID()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = testDirectory();
     const configPath = join(dir, "config.json");
     writeFileSync(
       configPath,
@@ -1521,8 +1331,7 @@ describe("config commands", () => {
   });
 
   it("clears legacy plaintext tokens when the base URL changes", async () => {
-    const dir = join(tmpdir(), `krillswitch-test-${crypto.randomUUID()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = testDirectory();
     const configPath = join(dir, "config.json");
     writeFileSync(
       configPath,
@@ -1562,8 +1371,7 @@ describe("config commands", () => {
   });
 
   it("shows config without exposing the access token", async () => {
-    const dir = join(tmpdir(), `krillswitch-test-${crypto.randomUUID()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = testDirectory();
     const configPath = join(dir, "config.json");
     writeFileSync(
       configPath,
@@ -1610,8 +1418,7 @@ describe("config commands", () => {
 
 describe("onboard", () => {
   it("stores the token in secure storage and keeps it out of the config file", async () => {
-    const dir = join(tmpdir(), `krillswitch-test-${crypto.randomUUID()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = testDirectory();
     const configPath = join(dir, "config.json");
     const stored: { service: string; account: string; token: string }[] = [];
     const credentialStore: CredentialStore = {
@@ -1664,8 +1471,7 @@ describe("onboard", () => {
   });
 
   it("prompts for base URL and token when flags are omitted", async () => {
-    const dir = join(tmpdir(), `krillswitch-test-${crypto.randomUUID()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = testDirectory();
     const configPath = join(dir, "config.json");
     const stdin = new PassThrough();
     stdin.end("https://krill.example\nksat_prompted\n");
@@ -1679,29 +1485,24 @@ describe("onboard", () => {
       },
     };
 
-    await Promise.race([
-      onboard(
-        {
-          baseUrl: undefined,
-          token: undefined,
-          json: false,
-          skipVerify: true,
-        },
-        { KRILLSWITCH_CONFIG: configPath },
-        credentialStore,
-        {
-          stdin,
-          stdout: new Writable({
-            write(_chunk, _encoding, callback) {
-              callback();
-            },
-          }),
-        },
-      ),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("onboard prompt timed out")), 250),
-      ),
-    ]);
+    await onboard(
+      {
+        baseUrl: undefined,
+        token: undefined,
+        json: false,
+        skipVerify: true,
+      },
+      { KRILLSWITCH_CONFIG: configPath },
+      credentialStore,
+      {
+        stdin,
+        stdout: new Writable({
+          write(_chunk, _encoding, callback) {
+            callback();
+          },
+        }),
+      },
+    );
 
     const content = readFileSync(configPath, "utf8");
     expect(content).not.toContain("ksat_prompted");
@@ -1714,8 +1515,7 @@ describe("onboard", () => {
   });
 
   it("uses Cloudflare Access service-token credentials while verifying", async () => {
-    const dir = join(tmpdir(), `krillswitch-test-${crypto.randomUUID()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = testDirectory();
     const configPath = join(dir, "config.json");
     const credentialStore: CredentialStore = {
       async getToken() {
@@ -1762,8 +1562,7 @@ describe("onboard", () => {
   });
 
   it("masks pasted access tokens in the interactive prompt", async () => {
-    const dir = join(tmpdir(), `krillswitch-test-${crypto.randomUUID()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = testDirectory();
     const configPath = join(dir, "config.json");
     const stdin = ttyPassThrough();
     const stdout = captureTtyWritable();
@@ -1796,12 +1595,7 @@ describe("onboard", () => {
       stdin.write("ksat_prompted\r");
     }, 0);
 
-    await Promise.race([
-      run,
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("onboard prompt timed out")), 250),
-      ),
-    ]);
+    await run;
 
     const text = stdout.text();
     expect(text).toContain(

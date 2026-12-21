@@ -3,8 +3,12 @@ import type {
   FlagKind,
   FlagUpdateBody,
   FlagValue,
-  RuleOperator,
 } from "../../api";
+import {
+  type AttributeDraft,
+  parseAttributeRule,
+  splitList,
+} from "../../rules";
 
 export type VariationDraft = {
   id?: string;
@@ -20,29 +24,14 @@ export type TargetDraft = {
   keysRaw: string;
 };
 
-export type RuleDraft = {
+export type RuleDraft = AttributeDraft & {
   rowId: string;
   variationIndex: number;
   /** Attribute rules compare an attribute via operator; segment rules match
    *  a project segment by key. */
   kind: "attribute" | "segment";
-  attribute: string;
-  operator: RuleOperator;
-  valuesRaw: string;
   segmentKey: string;
 };
-
-/** Comparison and date operators read a single threshold value. */
-export const SINGLE_VALUE_OPERATORS: ReadonlySet<RuleOperator> = new Set([
-  "gt",
-  "gte",
-  "lt",
-  "lte",
-  "semver_gt",
-  "semver_lt",
-  "before",
-  "after",
-]);
 
 export function newRowId(): string {
   return crypto.randomUUID();
@@ -145,22 +134,6 @@ function parseValue(
   }
 }
 
-function splitList(raw: string): string[] {
-  return raw
-    .split(/[,\n]/)
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-}
-
-/** "true"/"false" and numerics compare as their typed values in rules. */
-function coerceAttributeValue(entry: string): string | number | boolean {
-  if (entry === "true") return true;
-  if (entry === "false") return false;
-  const numeric = Number(entry);
-  if (entry.trim() !== "" && Number.isFinite(numeric)) return numeric;
-  return entry;
-}
-
 export function fromDraft(
   draft: Draft,
   kind: FlagKind,
@@ -174,7 +147,7 @@ export function fromDraft(
     variations.push({
       id: variation.id,
       value: parsed.value,
-      name: variation.name.trim() === "" ? null : variation.name.trim(),
+      name: variation.name.trim() || null,
     });
   }
   if (variations.length === 0) {
@@ -202,22 +175,9 @@ export function fromDraft(
       });
       continue;
     }
-    if (rule.attribute.trim() === "") {
-      return { error: "a rule is missing its attribute name" };
-    }
-    const values = splitList(rule.valuesRaw).map(coerceAttributeValue);
-    if (values.length === 0) {
-      return { error: "a rule has no values to match" };
-    }
-    if (SINGLE_VALUE_OPERATORS.has(rule.operator) && values.length !== 1) {
-      return { error: "a comparison rule needs exactly one value" };
-    }
-    rules.push({
-      variationIndex: rule.variationIndex,
-      attribute: rule.attribute.trim(),
-      operator: rule.operator,
-      values,
-    });
+    const parsed = parseAttributeRule(rule);
+    if ("error" in parsed) return parsed;
+    rules.push({ variationIndex: rule.variationIndex, ...parsed });
   }
 
   let rollout: FlagUpdateBody["rollout"] = null;

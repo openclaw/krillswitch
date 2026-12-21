@@ -90,7 +90,3 @@ export function createAuth(
     telemetry: { enabled: false },
   });
 }
-
-export type SessionUser = NonNullable<
-  Awaited<ReturnType<ReturnType<typeof createAuth>["api"]["getSession"]>>
->["user"];

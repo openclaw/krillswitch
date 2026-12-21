@@ -49,7 +49,7 @@ pnpm bench
 TARGET_URL=https://flags.openclaw.ai TARGET_LABEL=production pnpm bench
 ```
 
-The benchmark records sustained load, timing splits, and cache-miss cadence. Keep deployed-target load modest.
+By default, the benchmark sends requests to the local Worker on port 8799. Set `TARGET_URL` to override it and `EVAL_KEY` to select the environment. The JSON report includes sustained load, separate cache hit and miss timings, cold requests, and cache-miss cadence. Older reports labeled the 97.5th percentile as p95. Keep deployed-target load modest.
 
 ## Audit review
 

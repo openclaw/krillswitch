@@ -5,10 +5,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { RuleOperator, Segment } from "../../api";
-import { OPERATOR_LABELS, OPERATOR_ORDER } from "../../operatorLabels";
+import type { Segment } from "../../api";
+import { AttributeFields } from "../../components/AttributeFields";
 import type { RuleDraft, TargetDraft, VariationDraft } from "./draft";
-import { newRowId, SINGLE_VALUE_OPERATORS, variationLabel } from "./draft";
+import { newRowId, variationLabel } from "./draft";
 import { VariationDot, variationColor } from "./VariationDot";
 
 function VariationSelect({
@@ -67,6 +67,21 @@ export function AllowlistEditor({
     );
   }
 
+  const addButton = !disabled && (
+    <button
+      type="button"
+      className="oc-action oc-action-secondary"
+      onClick={() =>
+        onChange([
+          ...targets,
+          { rowId: newRowId(), variationIndex: 0, keysRaw: "" },
+        ])
+      }
+    >
+      Add allowlist entry
+    </button>
+  );
+
   return (
     <section
       className={`detail-section targeting-subsection ${
@@ -80,20 +95,7 @@ export function AllowlistEditor({
       {targets.length === 0 && (
         <div className="targeting-empty-row">
           <span>No pinned users.</span>
-          {!disabled && (
-            <button
-              type="button"
-              className="oc-action oc-action-secondary"
-              onClick={() =>
-                onChange([
-                  ...targets,
-                  { rowId: newRowId(), variationIndex: 0, keysRaw: "" },
-                ])
-              }
-            >
-              Add allowlist entry
-            </button>
-          )}
+          {addButton}
         </div>
       )}
       {targets.map((target, index) => (
@@ -128,20 +130,7 @@ export function AllowlistEditor({
           )}
         </div>
       ))}
-      {!disabled && targets.length > 0 && (
-        <button
-          type="button"
-          className="oc-action oc-action-secondary"
-          onClick={() =>
-            onChange([
-              ...targets,
-              { rowId: newRowId(), variationIndex: 0, keysRaw: "" },
-            ])
-          }
-        >
-          Add allowlist entry
-        </button>
-      )}
+      {targets.length > 0 && addButton}
     </section>
   );
 }
@@ -167,6 +156,29 @@ export function RulesEditor({
     );
   }
 
+  const addButton = !disabled && (
+    <button
+      type="button"
+      className="oc-action oc-action-secondary"
+      onClick={() =>
+        onChange([
+          ...rules,
+          {
+            rowId: newRowId(),
+            variationIndex: 0,
+            kind: "attribute",
+            attribute: "",
+            operator: "in",
+            valuesRaw: "",
+            segmentKey: "",
+          },
+        ])
+      }
+    >
+      Add rule
+    </button>
+  );
+
   return (
     <section
       className={`detail-section targeting-subsection ${
@@ -181,28 +193,7 @@ export function RulesEditor({
       {rules.length === 0 && (
         <div className="targeting-empty-row">
           <span>No rules.</span>
-          {!disabled && (
-            <button
-              type="button"
-              className="oc-action oc-action-secondary"
-              onClick={() =>
-                onChange([
-                  ...rules,
-                  {
-                    rowId: newRowId(),
-                    variationIndex: 0,
-                    kind: "attribute" as const,
-                    attribute: "",
-                    operator: "in" as const,
-                    valuesRaw: "",
-                    segmentKey: "",
-                  },
-                ])
-              }
-            >
-              Add rule
-            </button>
-          )}
+          {addButton}
         </div>
       )}
       {rules.map((rule, index) => (
@@ -252,53 +243,12 @@ export function RulesEditor({
               </SelectContent>
             </Select>
           ) : (
-            <>
-              <input
-                className="oc-input input-mono targeting-attribute"
-                aria-label={`Rule ${index + 1} attribute`}
-                placeholder="attribute"
-                value={rule.attribute}
-                disabled={disabled}
-                onChange={(event) =>
-                  patch(index, { attribute: event.target.value })
-                }
-              />
-              <Select
-                value={rule.operator}
-                disabled={disabled}
-                onValueChange={(operator) =>
-                  patch(index, { operator: operator as RuleOperator })
-                }
-              >
-                <SelectTrigger
-                  aria-label={`Rule ${index + 1} operator`}
-                  className="w-[130px]"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {OPERATOR_ORDER.map((operator) => (
-                    <SelectItem key={operator} value={operator}>
-                      {OPERATOR_LABELS[operator]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <input
-                className="oc-input input-mono targeting-values"
-                aria-label={`Rule ${index + 1} values`}
-                placeholder={
-                  SINGLE_VALUE_OPERATORS.has(rule.operator)
-                    ? "one value"
-                    : "values, comma separated"
-                }
-                value={rule.valuesRaw}
-                disabled={disabled}
-                onChange={(event) =>
-                  patch(index, { valuesRaw: event.target.value })
-                }
-              />
-            </>
+            <AttributeFields
+              label={`Rule ${index + 1}`}
+              rule={rule}
+              disabled={disabled}
+              onChange={(changes) => patch(index, changes)}
+            />
           )}
           <span className="targeting-arrow muted">serves</span>
           <VariationSelect
@@ -322,28 +272,7 @@ export function RulesEditor({
           )}
         </div>
       ))}
-      {!disabled && rules.length > 0 && (
-        <button
-          type="button"
-          className="oc-action oc-action-secondary"
-          onClick={() =>
-            onChange([
-              ...rules,
-              {
-                rowId: newRowId(),
-                variationIndex: 0,
-                kind: "attribute" as const,
-                attribute: "",
-                operator: "in" as const,
-                valuesRaw: "",
-                segmentKey: "",
-              },
-            ])
-          }
-        >
-          Add rule
-        </button>
-      )}
+      {rules.length > 0 && addButton}
     </section>
   );
 }

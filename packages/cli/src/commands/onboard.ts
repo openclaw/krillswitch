@@ -22,8 +22,6 @@ type RawModeInput = Readable & {
   setRawMode(mode: boolean): void;
 };
 
-const DEFAULT_BASE_URL = "http://localhost:8799";
-
 // The krill-toggle mark rendered from the logo art (body + legs on the left,
 // the switch track with the round knob as the gap on the right).
 const KRILL_ART = [
@@ -46,15 +44,6 @@ const KRILL_ART = [
   "",
 ];
 
-const emptyCredentialStore: CredentialStore = {
-  async getToken() {
-    return undefined;
-  },
-  async setToken() {
-    throw new Error("not used");
-  },
-};
-
 export async function onboard(
   options: OnboardOptions,
   env: Record<string, string | undefined>,
@@ -64,11 +53,8 @@ export async function onboard(
   if (!wantsJson(options)) {
     io.stdout.write(`${KRILL_ART.join("\n")}\n`);
   }
-  const existing = await resolveConfig(
-    { baseUrl: undefined, token: undefined },
-    env,
-    emptyCredentialStore,
-  );
+  // An explicit token override avoids reading the old account from secure storage.
+  const existing = await resolveConfig({ baseUrl: undefined, token: "" }, env);
   const prompted = await promptOnboardOptions(options, existing.baseUrl, io);
   const baseUrl = normalizeBaseUrl(prompted.baseUrl);
   const token = prompted.token;
@@ -108,14 +94,13 @@ export async function onboard(
 
 async function promptOnboardOptions(
   options: OnboardOptions,
-  existingBaseUrl: string | undefined,
+  defaultBaseUrl: string,
   io: OnboardIo,
 ): Promise<{ baseUrl: string; token: string }> {
   if (options.baseUrl && options.token) {
     return { baseUrl: options.baseUrl, token: options.token };
   }
 
-  const defaultBaseUrl = existingBaseUrl ?? DEFAULT_BASE_URL;
   if (!supportsRawMode(io.stdin)) {
     const answers = await readBufferedLines(io.stdin);
     let answerIndex = 0;
@@ -137,7 +122,7 @@ async function promptOnboardOptions(
     baseUrl:
       options.baseUrl ??
       (await promptText(io, "Krillswitch URL", defaultBaseUrl)),
-    token: options.token ?? (await promptSecret(io, "Access token")),
+    token: options.token ?? (await promptSecret(io.stdin, io.stdout)),
   };
 }
 
@@ -157,15 +142,6 @@ function answerOrDefault(
   return trimmed === "" ? defaultValue : trimmed;
 }
 
-async function questionWithDefault(
-  rl: ReturnType<typeof createInterface>,
-  label: string,
-  defaultValue: string,
-): Promise<string> {
-  const answer = await rl.question(`${label} (${defaultValue}): `);
-  return answerOrDefault(answer, defaultValue);
-}
-
 async function promptText(
   io: OnboardIo,
   label: string,
@@ -173,35 +149,31 @@ async function promptText(
 ): Promise<string> {
   const rl = createInterface({ input: io.stdin, output: io.stdout });
   try {
-    return await questionWithDefault(rl, label, defaultValue);
+    return answerOrDefault(
+      await rl.question(`${label} (${defaultValue}): `),
+      defaultValue,
+    );
   } finally {
     rl.close();
   }
 }
 
-async function promptSecret(io: OnboardIo, label: string): Promise<string> {
-  const input = io.stdin;
-  if (!supportsRawMode(input)) {
-    const rl = createInterface({ input, output: io.stdout });
-    try {
-      return (await rl.question(`${label}: `)).trim();
-    } finally {
-      rl.close();
-    }
-  }
-
+async function promptSecret(
+  input: RawModeInput,
+  output: Writable,
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const chars: string[] = [];
     const wasRaw = input.isRaw;
 
     const finish = () => {
       cleanup();
-      io.stdout.write("\n");
+      output.write("\n");
       resolve(chars.join("").trim());
     };
     const abort = () => {
       cleanup();
-      io.stdout.write("\n");
+      output.write("\n");
       reject(new CliUsageError("onboard cancelled"));
     };
     const onData = (chunk: Buffer | string) => {
@@ -216,12 +188,12 @@ async function promptSecret(io: OnboardIo, label: string): Promise<string> {
         }
         if (char === "\u007f") {
           if (chars.pop() !== undefined) {
-            io.stdout.write("\b \b");
+            output.write("\b \b");
           }
           continue;
         }
         chars.push(char);
-        io.stdout.write("*");
+        output.write("*");
       }
     };
     const cleanup = () => {
@@ -230,7 +202,7 @@ async function promptSecret(io: OnboardIo, label: string): Promise<string> {
       input.pause();
     };
 
-    io.stdout.write(`${label}: `);
+    output.write("Access token: ");
     input.setRawMode(true);
     input.resume();
     input.on("data", onData);

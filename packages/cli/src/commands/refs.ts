@@ -1,14 +1,9 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
-import type { KrillswitchClient } from "../client";
+import { flagsBase, type KrillswitchClient } from "../client";
 import { CliUsageError } from "../errors";
 import type { ProjectEnvOptions } from "../options";
 import { printJson, printTextBlock, wantsJson } from "../output";
-
-/** `krillswitch refs`: scan a source tree for the project's flag keys and
- *  report unreferenced flags — the cleanup candidates. A flag key is a
- *  plain string in code, so substring search is the honest tool; misses
- *  only dynamically-built keys, which no static scan can find. */
 
 type FlagRow = {
   key: string;
@@ -16,9 +11,9 @@ type FlagRow = {
   permanent?: boolean;
 };
 
-export type FlagReference = { file: string; line: number };
+type FlagReference = { file: string; line: number };
 
-export type RefsReport = {
+type RefsReport = {
   scannedFiles: number;
   flags: {
     key: string;
@@ -28,16 +23,7 @@ export type RefsReport = {
   }[];
 };
 
-const SKIP_DIRS = new Set([
-  "node_modules",
-  ".git",
-  "dist",
-  "build",
-  ".next",
-  "coverage",
-  ".cache",
-  ".wrangler",
-]);
+const SKIP_DIRS = new Set(["node_modules", "dist", "build", "coverage"]);
 
 const MAX_FILE_BYTES = 1_000_000;
 
@@ -93,10 +79,6 @@ export async function scanFlagRefs(
     }
   }
   return { scannedFiles, refs };
-}
-
-function flagsBase(options: ProjectEnvOptions): string {
-  return `/admin/projects/${encodeURIComponent(options.project)}/environments/${encodeURIComponent(options.env)}/flags`;
 }
 
 export async function flagsRefs(

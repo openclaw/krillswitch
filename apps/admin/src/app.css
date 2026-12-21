@@ -1,9 +1,5 @@
-/* Carapace is the source of truth for the --oc-* contract: tokens, themes,
-   typography, and the stable plus candidate component layers. Import it
-   first so everything below is an override, never a transcription. base.css
-   is deliberately skipped — app.css owns the global resets (see index.css).
-   Imported unlayered so these rules sit alongside app.css in the cascade and
-   lose to the app rules that follow. */
+/* Import Carapace first so the dashboard can override it. Skip base.css because
+   this file owns the resets. */
 @import "@openclaw/carapace/tokens.css";
 @import "@openclaw/carapace/themes.css";
 @import "@openclaw/carapace/themes/product.css";
@@ -13,16 +9,6 @@
 @import "@openclaw/carapace/candidate/feedback.css";
 @import "@openclaw/carapace/candidate/data.css";
 @import "@openclaw/carapace/candidate/application.css";
-
-/* ============================================================
-   Tokens — themeable. Carapace themes.css supplies the --oc-*
-   palette for html[data-theme="light"|"dark"]; this file only
-   sets KrillSwitch brand identity and the short local aliases
-   existing components and the Tailwind bridge read from.
-   The resolved theme is set on <html data-theme> by an inline
-   script in index.html (no flash) and kept in sync by
-   useThemeMode.
-   ============================================================ */
 
 :root {
   color-scheme: light;
@@ -76,7 +62,6 @@
   --brand-outline: rgb(23 23 26 / 0.5);
 
   --accent: var(--oc-accent-primary);
-  --accent-hover: var(--oc-accent-primary-hover);
   --accent-ink: var(--oc-text-on-accent);
   --accent-text: var(--oc-text-link);
   --accent-soft: var(--oc-surface-accent-soft);
@@ -89,30 +74,16 @@
   --line: var(--oc-border-subtle);
   --line-strong: var(--oc-border-strong);
 
-  /* State. -fg is the legible text/icon color, -bg the tint
-     behind it. Off (flag, neutral) is never red. */
   --ok: #166534;
   --ok-bg: rgb(34 197 94 / 0.1);
-  --warn: #92400e;
-  --warn-bg: rgb(245 158 11 / 0.1);
   --danger: #b91c1c;
   --danger-bg: rgb(239 68 68 / 0.1);
   --danger-solid: #dc2626;
   --danger-ink: #ffffff;
 
-  /* Controls (replace former hard-coded white). */
-  --control-track: rgb(23 23 26 / 0.2);
-  --control-knob: #ffffff;
   --row-hover: var(--oc-surface-interactive);
-  --chrome-bg: #19191d;
-  --chrome-bg-hover: #24242a;
-  --chrome-bg-active: rgb(216 74 49 / 0.16);
   --chrome-line: rgb(255 255 255 / 0.1);
-  --chrome-text: #f4f1ea;
-  --chrome-muted: #aaa7a0;
-  --chrome-accent: #ff8d77;
 
-  --shadow-sm: var(--oc-shadow-surface);
   /* carapace.design depth: raised panels carry the md elevation instead of
      sitting flat on the recessed canvas. */
   --shadow-panel: var(--oc-shadow-md);
@@ -155,8 +126,6 @@
 
   --ok: #22c55e;
   --ok-bg: rgb(34 197 94 / 0.12);
-  --warn: #fbbf24;
-  --warn-bg: rgb(251 191 36 / 0.12);
   --danger: #fca5a5;
   --danger-bg: rgb(239 68 68 / 0.12);
   --danger-solid: #ef4444;
@@ -164,16 +133,8 @@
 
   --accent-text: #ff9b87;
 
-  --control-track: rgb(237 237 237 / 0.2);
-  --control-knob: #ededed;
   --row-hover: var(--oc-surface-interactive);
-  --chrome-bg: #202024;
-  --chrome-bg-hover: #2a2a30;
-  --chrome-bg-active: rgb(245 101 74 / 0.14);
   --chrome-line: rgb(255 255 255 / 0.1);
-  --chrome-text: #f4f1ea;
-  --chrome-muted: #aaa7a0;
-  --chrome-accent: #ff9b87;
 }
 
 * {
@@ -224,8 +185,6 @@ h1 {
   color: var(--ink-muted);
 }
 
-/* Native checkbox/radio tied to the cobalt accent in both themes
-   (variation default/off, rollout + enabled toggles). */
 /* :not(.oc-switch) keeps this off Carapace's switch, whose own sizing an
    element+attribute selector would otherwise outrank. */
 input[type="checkbox"]:not(.oc-switch),
@@ -256,9 +215,6 @@ input[type="radio"]:focus-visible {
   font-size: 13px;
 }
 
-/* --- buttons --- */
-
-.persona-button:focus-visible,
 .oc-app-navigation-item:focus-visible {
   outline: 2px solid var(--oc-focus-ring);
   outline-offset: 1px;
@@ -293,8 +249,6 @@ input[type="radio"]:focus-visible {
 .oc-badge.chip-role-viewer {
   color: var(--viewer);
 }
-
-/* --- theme toggle --- */
 
 .visually-hidden {
   position: absolute;
@@ -730,9 +684,6 @@ input[type="radio"]:focus-visible {
   color: var(--accent-text);
 }
 
-/* --- Motion ---
-   Small, consistent movement on the carapace timing tokens. The global
-   prefers-reduced-motion rule collapses all of it. */
 .oc-app-content > section {
   animation: page-enter 220ms var(--oc-ease-out);
 }
@@ -755,10 +706,6 @@ input[type="radio"]:focus-visible {
     color var(--oc-duration-fast) var(--oc-ease-out),
     box-shadow var(--oc-duration-fast) var(--oc-ease-out);
 }
-
-/* Resting surfaces (tables, strips, empty states) sit flat on the canvas —
-   their border is enough. Shadows are reserved for things that float:
-   popovers, modals, and the save bar. */
 
 /* Tighter control scale for pointer input: Carapace's 2.5rem actions read
    oversized in a dense console. Touch keeps the full tap target. */
@@ -791,13 +738,6 @@ input[type="radio"]:focus-visible {
   min-width: 0;
 }
 
-.user-pill {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-
 .user-avatar {
   display: grid;
   place-items: center;
@@ -810,14 +750,6 @@ input[type="radio"]:focus-visible {
   font-weight: 600;
   letter-spacing: 0.01em;
   flex-shrink: 0;
-}
-
-.user-name {
-  font-weight: 600;
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Generous brand header at the top of the rail; its bottom border lines up
@@ -952,16 +884,6 @@ input[type="radio"]:focus-visible {
 
 .oc-table tbody tr:last-child td {
   border-bottom: none;
-}
-
-/* The projects list has only name + key; keep it tight so a short list
-   doesn't stretch a single row across the whole pane. */
-.oc-table-wrap-compact {
-  max-width: 680px;
-}
-
-.oc-table-wrap-compact .oc-table {
-  min-width: 420px;
 }
 
 .oc-table-wrap-access .oc-table,
@@ -1527,14 +1449,6 @@ input[type="radio"]:focus-visible {
   margin-top: 40px;
   padding-top: 32px;
   border-top: 1px solid var(--line);
-}
-
-/* Sub-section header with a trailing action (e.g. Access tokens + Mint). */
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
 }
 
 /* Accent-tinted count pill; the neutral tone drops Carapace's status dot,
@@ -2225,21 +2139,6 @@ tr.is-revoked td {
   transform: rotate(180deg);
 }
 
-.oc-empty-glyph {
-  width: 26px;
-  height: 26px;
-}
-
-/* Quiet hint for empty sub-sections inside a form (no allowlist, no rules). */
-.empty-hint {
-  margin: 0 0 12px;
-  padding: 14px 16px;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--r-sm);
-  color: var(--ink-muted);
-  font-size: 13px;
-}
-
 /* Quiet badge for a flag's value kind (boolean / string / number / json). */
 .badge-kind {
   display: inline-block;
@@ -2397,7 +2296,6 @@ tr.is-revoked td {
     flex-shrink: 0;
   }
 
-  .token-reveal-header,
   .token-value-row {
     align-items: stretch;
     flex-direction: column;
@@ -2699,10 +2597,6 @@ tr.is-revoked td {
 @media (max-width: 480px) {
   .identity {
     gap: 8px;
-  }
-
-  .user-name {
-    display: none;
   }
 }
 
@@ -3346,30 +3240,6 @@ h1 {
   font-size: var(--oc-font-size-base);
   line-height: 1.4;
   cursor: pointer;
-}
-
-.flag-toggle:hover .flag-toggle-track {
-  border-color: var(--oc-border-strong);
-}
-
-.flag-toggle-control:focus-visible + .flag-toggle-track {
-  outline: 2px solid var(--oc-focus-ring);
-  outline-offset: 2px;
-}
-
-.flag-toggle.is-on .flag-toggle-track {
-  border-color: var(--oc-accent-primary);
-  background: var(--oc-accent-primary);
-}
-
-.flag-toggle.is-on .flag-toggle-track::after {
-  background: var(--oc-text-on-accent);
-  transform: translateX(1rem);
-}
-
-.flag-toggle:has(.flag-toggle-control:disabled) {
-  cursor: not-allowed;
-  opacity: 0.55;
 }
 
 .oc-empty,

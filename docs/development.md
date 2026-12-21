@@ -20,6 +20,8 @@ description: Workspace layout, commands, tests, generated files, and contributio
 
 ```sh
 pnpm test
+node --test bench/run.test.mjs
+pnpm --dir apps/admin exec vitest run
 pnpm typecheck
 pnpm lint
 pnpm lint:fix

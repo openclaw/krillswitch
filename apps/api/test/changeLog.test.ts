@@ -1,39 +1,8 @@
 import { SELF } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
+import { applySeed, BASE, devLogin, jsonInit } from "./fixtures";
 
-const BASE = "http://localhost";
-
-beforeAll(async () => {
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
-});
-
-async function devLogin(persona: string): Promise<string> {
-  const response = await SELF.fetch(`${BASE}/admin/dev-login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ persona }),
-  });
-  return response.headers
-    .getSetCookie()
-    .map((entry) => entry.split(";")[0])
-    .join("; ");
-}
-
-function jsonInit(cookie: string, method: string, body?: unknown) {
-  return {
-    method,
-    headers: { cookie, "content-type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  };
-}
+beforeAll(applySeed);
 
 type LogEntry = {
   id: string;
@@ -56,7 +25,7 @@ async function fetchLog(cookie: string, query = ""): Promise<LogEntry[]> {
 }
 
 describe("change log writes", () => {
-  it("records every mutation type with actor and before/after", async () => {
+  beforeAll(async () => {
     const editor = await devLogin("editor");
     const admin = await devLogin("admin");
 
@@ -123,8 +92,10 @@ describe("change log writes", () => {
       `${BASE}/admin/users/${editorUser?.id}/role`,
       jsonInit(admin, "PUT", { role: "editor" }),
     );
+  });
 
-    const entries = await fetchLog(admin);
+  it("records each mutation with its actor and before/after values", async () => {
+    const entries = await fetchLog(await devLogin("admin"));
     const actions = entries.map((entry) => entry.action);
     for (const expected of [
       "flag.toggle",
@@ -146,8 +117,7 @@ describe("change log writes", () => {
     const createEntry = entries.find((entry) => entry.action === "flag.create");
     expect(createEntry?.comment).toBeNull();
 
-    const toggle = entries.find((entry) => entry.action === "flag.toggle");
-    expect(toggle).toMatchObject({
+    expect(toggleEntry).toMatchObject({
       actorName: "Dev Editor",
       projectKey: "clawhub",
       flagKey: "souls",

@@ -11,7 +11,7 @@ export type OAuthAccount = {
 };
 
 /** Bound so a stalled api.github.com cannot pin the OAuth sign-in hook. */
-export const ORG_MEMBERSHIP_FETCH_TIMEOUT_MS = 5_000;
+const ORG_MEMBERSHIP_FETCH_TIMEOUT_MS = 5_000;
 
 /**
  * Members of the configured GitHub org get read-only viewer access when they

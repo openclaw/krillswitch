@@ -1,408 +1,128 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-test("resolves reusable Access policies through the account endpoint", async () => {
-  const originalFetch = globalThis.fetch;
-  const envNames = [
-    "CLOUDFLARE_ACCOUNT_ID",
-    "CLOUDFLARE_API_TOKEN",
-    "KRILLSWITCH_ACCESS_APP_ID",
-    "KRILLSWITCH_ACCESS_ALLOWED_DOMAINS",
-    "KRILLSWITCH_ACCESS_ALLOWED_EMAILS",
-    "KRILLSWITCH_ACCESS_GITHUB_ORGS",
-    "KRILLSWITCH_ACCESS_GITHUB_TEAMS",
-    "KRILLSWITCH_ACCESS_GITHUB_IDP_ID",
-    "KRILLSWITCH_ACCESS_GITHUB_IDP_NAME",
-    "KRILLSWITCH_ACCESS_IDP_IDS",
-    "KRILLSWITCH_ACCESS_SERVICE_TOKEN_IDS",
-    "KRILLSWITCH_ACCESS_REVOKE_SERVICE_TOKENS",
-  ];
-  const originalEnv = Object.fromEntries(
-    envNames.map((name) => [name, process.env[name]]),
-  );
+const app = {
+  id: "app-id",
+  name: "Krillswitch Admin",
+  domain: "switch.openclaw.ai",
+};
+const policy = { id: "policy-id", name: "OpenClaw admins", precedence: 1 };
+const github = { id: "github-idp", name: "GitHub", type: "github" };
+const google = { id: "google-idp", name: "Google", type: "google" };
+const appPath = `apps/${app.id}`;
+
+async function provision(t, env, routes) {
   const calls = [];
-  const app = {
-    id: "app-id",
-    name: "Krillswitch Admin",
-    domain: "switch.openclaw.ai",
-  };
-  const applicationPolicy = {
-    id: "policy-id",
-    name: "OpenClaw admins",
-    precedence: 1,
-  };
-  const reusablePolicy = {
-    ...applicationPolicy,
-    reusable: true,
-    app_count: 1,
-  };
-
-  process.env.CLOUDFLARE_ACCOUNT_ID = "account-id";
-  process.env.CLOUDFLARE_API_TOKEN = "x";
-  process.env.KRILLSWITCH_ACCESS_APP_ID = app.id;
-  process.env.KRILLSWITCH_ACCESS_ALLOWED_DOMAINS = "openclaw.ai";
-  process.env.KRILLSWITCH_ACCESS_GITHUB_ORGS = "";
-  delete process.env.KRILLSWITCH_ACCESS_ALLOWED_EMAILS;
-  delete process.env.KRILLSWITCH_ACCESS_GITHUB_TEAMS;
-  delete process.env.KRILLSWITCH_ACCESS_GITHUB_IDP_ID;
-  delete process.env.KRILLSWITCH_ACCESS_GITHUB_IDP_NAME;
-  delete process.env.KRILLSWITCH_ACCESS_IDP_IDS;
-  delete process.env.KRILLSWITCH_ACCESS_SERVICE_TOKEN_IDS;
-  delete process.env.KRILLSWITCH_ACCESS_REVOKE_SERVICE_TOKENS;
-
-  globalThis.fetch = async (input, init = {}) => {
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const prefix = "/client/v4/accounts/account-id/access/";
     const url = new URL(input);
-    const call = {
-      method: init.method || "GET",
-      path: url.pathname,
-      body: init.body ? JSON.parse(init.body) : undefined,
-    };
-    calls.push(call);
+    assert.equal(url.origin, "https://api.cloudflare.com");
+    assert.ok(url.pathname.startsWith(prefix));
+    const route = `${init.method} ${url.pathname.slice(prefix.length)}`;
+    assert.ok(Object.hasOwn(routes, route), `Unexpected request: ${route}`);
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ route, body });
+    const result = routes[route];
+    return Response.json({
+      success: true,
+      result: body ? { ...result, ...body } : result,
+      result_info: { total_pages: 1 },
+      errors: [],
+    });
+  });
 
-    if (call.method === "GET" && call.path.endsWith("/access/apps")) {
-      return json({ result: [app], result_info: { total_pages: 1 } });
-    }
-    if (call.method === "PUT" && call.path.endsWith(`/access/apps/${app.id}`)) {
-      return json({ result: app });
-    }
-    if (
-      call.method === "GET" &&
-      call.path.endsWith(`/access/apps/${app.id}/policies`)
-    ) {
-      return json({
-        result: [applicationPolicy],
-        result_info: { total_pages: 1 },
-      });
-    }
-    if (call.method === "GET" && call.path.endsWith("/access/policies")) {
-      return json({
-        result: [reusablePolicy],
-        result_info: { total_pages: 1 },
-      });
-    }
-    if (
-      call.method === "PUT" &&
-      call.path.endsWith(`/access/policies/${reusablePolicy.id}`)
-    ) {
-      return json({ result: { ...reusablePolicy, ...call.body } });
-    }
-    throw new Error(`unexpected Cloudflare request: ${call.method} ${url}`);
-  };
-
+  // Run each import with only the fixture's settings. Node caches by URL.
+  const previous = process.env;
   try {
-    await import(`./provision-cloudflare-access.mjs?test=${Date.now()}`);
+    process.env = {
+      CLOUDFLARE_ACCOUNT_ID: "account-id",
+      CLOUDFLARE_API_TOKEN: "fixture",
+      KRILLSWITCH_ACCESS_APP_ID: app.id,
+      KRILLSWITCH_ACCESS_GITHUB_ORGS: "openclaw",
+      ...env,
+    };
+    await import(
+      `./provision-cloudflare-access.mjs?test=${encodeURIComponent(t.name)}`
+    );
   } finally {
-    globalThis.fetch = originalFetch;
-    for (const [name, value] of Object.entries(originalEnv)) {
-      if (value === undefined) {
-        delete process.env[name];
-      } else {
-        process.env[name] = value;
-      }
-    }
+    process.env = previous;
   }
+  return (route) => {
+    const matches = calls.filter((call) => call.route === route);
+    assert.equal(matches.length, 1, `Expected one request: ${route}`);
+    return matches[0].body;
+  };
+}
 
-  const update = calls.find(
-    (call) =>
-      call.method === "PUT" &&
-      call.path.endsWith(`/access/policies/${reusablePolicy.id}`),
+test("resolves reusable Access policies through the account endpoint", async (t) => {
+  const update = `PUT policies/${policy.id}`;
+  const request = await provision(
+    t,
+    {
+      KRILLSWITCH_ACCESS_ALLOWED_DOMAINS: "openclaw.ai",
+      KRILLSWITCH_ACCESS_GITHUB_ORGS: "",
+    },
+    {
+      "GET apps": [app],
+      [`PUT ${appPath}`]: app,
+      [`GET ${appPath}/policies`]: [policy],
+      "GET policies": [{ ...policy, reusable: true, app_count: 1 }],
+      [update]: policy,
+    },
   );
-  assert.ok(update);
-  assert.equal(update.body.name, "OpenClaw admins");
-  assert.equal("precedence" in update.body, false);
-  assert.equal("reusable" in update.body, false);
-  assert.equal("reusable" in applicationPolicy, false);
-  assert.equal(
-    calls.some((call) =>
-      call.path.endsWith(
-        `/access/apps/${app.id}/policies/${reusablePolicy.id}`,
-      ),
-    ),
-    false,
-  );
+  const body = request(update);
+  assert.equal(body.name, "OpenClaw admins");
+  assert.equal("precedence" in body, false);
+  assert.equal("reusable" in body, false);
 });
 
-test("provisions GitHub organization Access policy from the app identity provider", async () => {
-  const originalFetch = globalThis.fetch;
-  const envNames = [
-    "CLOUDFLARE_ACCOUNT_ID",
-    "CLOUDFLARE_API_TOKEN",
-    "KRILLSWITCH_ACCESS_APP_ID",
-    "KRILLSWITCH_ACCESS_ALLOWED_DOMAINS",
-    "KRILLSWITCH_ACCESS_ALLOWED_EMAILS",
-    "KRILLSWITCH_ACCESS_GITHUB_ORGS",
-    "KRILLSWITCH_ACCESS_GITHUB_TEAMS",
-    "KRILLSWITCH_ACCESS_GITHUB_IDP_ID",
-    "KRILLSWITCH_ACCESS_GITHUB_IDP_NAME",
-    "KRILLSWITCH_ACCESS_IDP_IDS",
-    "KRILLSWITCH_ACCESS_SERVICE_TOKEN_IDS",
-    "KRILLSWITCH_ACCESS_REVOKE_SERVICE_TOKENS",
-  ];
-  const originalEnv = Object.fromEntries(
-    envNames.map((name) => [name, process.env[name]]),
+test("provisions GitHub organization Access policy from the app identity provider", async (t) => {
+  const update = `PUT ${appPath}/policies/${policy.id}`;
+  const request = await provision(
+    t,
+    {},
+    {
+      "GET apps": [{ ...app, allowed_idps: [google.id] }],
+      "GET identity_providers": [google, github],
+      [`PUT ${appPath}`]: app,
+      [`GET ${appPath}/policies`]: [policy],
+      "GET policies": [],
+      [update]: policy,
+    },
   );
-  const calls = [];
-  const app = {
-    id: "app-id",
-    name: "Krillswitch Admin",
-    domain: "switch.openclaw.ai",
-    allowed_idps: ["google-idp"],
-  };
-  const githubIdp = {
-    id: "github-idp",
-    name: "GitHub",
-    type: "github",
-  };
-  const googleIdp = {
-    id: "google-idp",
-    name: "Google",
-    type: "google",
-  };
-  const applicationPolicy = {
-    id: "policy-id",
-    name: "OpenClaw admins",
-    precedence: 1,
-  };
-
-  process.env.CLOUDFLARE_ACCOUNT_ID = "account-id";
-  process.env.CLOUDFLARE_API_TOKEN = "x";
-  process.env.KRILLSWITCH_ACCESS_APP_ID = app.id;
-  process.env.KRILLSWITCH_ACCESS_GITHUB_ORGS = "openclaw";
-  process.env.KRILLSWITCH_ACCESS_ALLOWED_DOMAINS = "";
-  delete process.env.KRILLSWITCH_ACCESS_ALLOWED_EMAILS;
-  delete process.env.KRILLSWITCH_ACCESS_GITHUB_TEAMS;
-  delete process.env.KRILLSWITCH_ACCESS_GITHUB_IDP_ID;
-  delete process.env.KRILLSWITCH_ACCESS_GITHUB_IDP_NAME;
-  delete process.env.KRILLSWITCH_ACCESS_IDP_IDS;
-  delete process.env.KRILLSWITCH_ACCESS_SERVICE_TOKEN_IDS;
-  delete process.env.KRILLSWITCH_ACCESS_REVOKE_SERVICE_TOKENS;
-
-  globalThis.fetch = async (input, init = {}) => {
-    const url = new URL(input);
-    const call = {
-      method: init.method || "GET",
-      path: url.pathname,
-      body: init.body ? JSON.parse(init.body) : undefined,
-    };
-    calls.push(call);
-
-    if (call.method === "GET" && call.path.endsWith("/access/apps")) {
-      return json({ result: [app], result_info: { total_pages: 1 } });
-    }
-    if (
-      call.method === "GET" &&
-      call.path.endsWith("/access/identity_providers")
-    ) {
-      return json({
-        result: [googleIdp, githubIdp],
-        result_info: { total_pages: 1 },
-      });
-    }
-    if (call.method === "PUT" && call.path.endsWith(`/access/apps/${app.id}`)) {
-      return json({ result: { ...app, ...call.body } });
-    }
-    if (
-      call.method === "GET" &&
-      call.path.endsWith(`/access/apps/${app.id}/policies`)
-    ) {
-      return json({
-        result: [applicationPolicy],
-        result_info: { total_pages: 1 },
-      });
-    }
-    if (call.method === "GET" && call.path.endsWith("/access/policies")) {
-      return json({ result: [], result_info: { total_pages: 1 } });
-    }
-    if (
-      call.method === "PUT" &&
-      call.path.endsWith(
-        `/access/apps/${app.id}/policies/${applicationPolicy.id}`,
-      )
-    ) {
-      return json({ result: { ...applicationPolicy, ...call.body } });
-    }
-    throw new Error(`unexpected Cloudflare request: ${call.method} ${url}`);
-  };
-
-  try {
-    await import(`./provision-cloudflare-access.mjs?test=${Date.now()}-github`);
-  } finally {
-    globalThis.fetch = originalFetch;
-    for (const [name, value] of Object.entries(originalEnv)) {
-      if (value === undefined) {
-        delete process.env[name];
-      } else {
-        process.env[name] = value;
-      }
-    }
-  }
-
-  const appUpdate = calls.find(
-    (call) =>
-      call.method === "PUT" && call.path.endsWith(`/access/apps/${app.id}`),
-  );
-  assert.deepEqual(appUpdate.body.allowed_idps, ["google-idp", "github-idp"]);
-
-  const policyUpdate = calls.find(
-    (call) =>
-      call.method === "PUT" &&
-      call.path.endsWith(
-        `/access/apps/${app.id}/policies/${applicationPolicy.id}`,
-      ),
-  );
-  assert.deepEqual(policyUpdate.body.include, [
+  assert.deepEqual(request(`PUT ${appPath}`).allowed_idps, [
+    google.id,
+    github.id,
+  ]);
+  assert.deepEqual(request(update).include, [
     {
       "github-organization": {
-        identity_provider_id: "github-idp",
+        identity_provider_id: github.id,
         name: "openclaw",
       },
     },
   ]);
 });
 
-test("keeps unrestricted Access app identity providers unrestricted", async () => {
-  const originalFetch = globalThis.fetch;
-  const envNames = [
-    "CLOUDFLARE_ACCOUNT_ID",
-    "CLOUDFLARE_API_TOKEN",
-    "KRILLSWITCH_ACCESS_APP_ID",
-    "KRILLSWITCH_ACCESS_ALLOWED_DOMAINS",
-    "KRILLSWITCH_ACCESS_ALLOWED_EMAILS",
-    "KRILLSWITCH_ACCESS_GITHUB_ORGS",
-    "KRILLSWITCH_ACCESS_GITHUB_TEAMS",
-    "KRILLSWITCH_ACCESS_GITHUB_IDP_ID",
-    "KRILLSWITCH_ACCESS_GITHUB_IDP_NAME",
-    "KRILLSWITCH_ACCESS_IDP_IDS",
-    "KRILLSWITCH_ACCESS_SERVICE_TOKEN_IDS",
-    "KRILLSWITCH_ACCESS_REVOKE_SERVICE_TOKENS",
-  ];
-  const originalEnv = Object.fromEntries(
-    envNames.map((name) => [name, process.env[name]]),
-  );
-  const calls = [];
-  const app = {
-    id: "app-id",
-    name: "Krillswitch Admin",
-    domain: "switch.openclaw.ai",
-  };
-  const githubIdp = {
-    id: "github-idp",
-    name: "GitHub",
-    type: "github",
-  };
-
-  process.env.CLOUDFLARE_ACCOUNT_ID = "account-id";
-  process.env.CLOUDFLARE_API_TOKEN = "x";
-  process.env.KRILLSWITCH_ACCESS_APP_ID = app.id;
-  process.env.KRILLSWITCH_ACCESS_GITHUB_ORGS = "openclaw";
-  process.env.KRILLSWITCH_ACCESS_ALLOWED_DOMAINS = "";
-  delete process.env.KRILLSWITCH_ACCESS_ALLOWED_EMAILS;
-  delete process.env.KRILLSWITCH_ACCESS_GITHUB_TEAMS;
-  delete process.env.KRILLSWITCH_ACCESS_GITHUB_IDP_ID;
-  delete process.env.KRILLSWITCH_ACCESS_GITHUB_IDP_NAME;
-  delete process.env.KRILLSWITCH_ACCESS_IDP_IDS;
-  delete process.env.KRILLSWITCH_ACCESS_SERVICE_TOKEN_IDS;
-  delete process.env.KRILLSWITCH_ACCESS_REVOKE_SERVICE_TOKENS;
-
-  globalThis.fetch = async (input, init = {}) => {
-    const url = new URL(input);
-    const call = {
-      method: init.method || "GET",
-      path: url.pathname,
-      body: init.body ? JSON.parse(init.body) : undefined,
-    };
-    calls.push(call);
-
-    if (call.method === "GET" && call.path.endsWith("/access/apps")) {
-      return json({ result: [app], result_info: { total_pages: 1 } });
-    }
-    if (
-      call.method === "GET" &&
-      call.path.endsWith("/access/identity_providers")
-    ) {
-      return json({ result: [githubIdp], result_info: { total_pages: 1 } });
-    }
-    if (call.method === "PUT" && call.path.endsWith(`/access/apps/${app.id}`)) {
-      return json({ result: { ...app, ...call.body } });
-    }
-    if (
-      call.method === "GET" &&
-      call.path.endsWith(`/access/apps/${app.id}/policies`)
-    ) {
-      return json({ result: [], result_info: { total_pages: 1 } });
-    }
-    if (call.method === "GET" && call.path.endsWith("/access/policies")) {
-      return json({ result: [], result_info: { total_pages: 1 } });
-    }
-    if (
-      call.method === "POST" &&
-      call.path.endsWith(`/access/apps/${app.id}/policies`)
-    ) {
-      return json({ result: call.body });
-    }
-    throw new Error(`unexpected Cloudflare request: ${call.method} ${url}`);
-  };
-
-  try {
-    await import(
-      `./provision-cloudflare-access.mjs?test=${Date.now()}-unrestricted`
-    );
-  } finally {
-    globalThis.fetch = originalFetch;
-    for (const [name, value] of Object.entries(originalEnv)) {
-      if (value === undefined) {
-        delete process.env[name];
-      } else {
-        process.env[name] = value;
-      }
-    }
-  }
-
-  const appUpdate = calls.find(
-    (call) =>
-      call.method === "PUT" && call.path.endsWith(`/access/apps/${app.id}`),
-  );
-  assert.equal("allowed_idps" in appUpdate.body, false);
-});
-
-test("rejects empty GitHub team components", async () => {
-  const envNames = [
-    "CLOUDFLARE_ACCOUNT_ID",
-    "CLOUDFLARE_API_TOKEN",
-    "KRILLSWITCH_ACCESS_GITHUB_ORGS",
-    "KRILLSWITCH_ACCESS_GITHUB_TEAMS",
-  ];
-  const originalEnv = Object.fromEntries(
-    envNames.map((name) => [name, process.env[name]]),
-  );
-
-  process.env.CLOUDFLARE_ACCOUNT_ID = "account-id";
-  process.env.CLOUDFLARE_API_TOKEN = "x";
-  process.env.KRILLSWITCH_ACCESS_GITHUB_ORGS = "openclaw";
-  process.env.KRILLSWITCH_ACCESS_GITHUB_TEAMS = "openclaw/";
-
-  try {
-    await assert.rejects(
-      import(`./provision-cloudflare-access.mjs?test=${Date.now()}-empty-team`),
-      /non-empty org and team/,
-    );
-  } finally {
-    for (const [name, value] of Object.entries(originalEnv)) {
-      if (value === undefined) {
-        delete process.env[name];
-      } else {
-        process.env[name] = value;
-      }
-    }
-  }
-});
-
-function json({ result, result_info }) {
-  return new Response(
-    JSON.stringify({ success: true, result, result_info, errors: [] }),
+test("keeps unrestricted Access app identity providers unrestricted", async (t) => {
+  const request = await provision(
+    t,
+    {},
     {
-      status: 200,
-      headers: { "content-type": "application/json" },
+      "GET apps": [app],
+      "GET identity_providers": [github],
+      [`PUT ${appPath}`]: app,
+      [`GET ${appPath}/policies`]: [],
+      "GET policies": [],
+      [`POST ${appPath}/policies`]: {},
     },
   );
-}
+  assert.equal("allowed_idps" in request(`PUT ${appPath}`), false);
+});
+
+test("rejects empty GitHub team components", async (t) => {
+  await assert.rejects(
+    provision(t, { KRILLSWITCH_ACCESS_GITHUB_TEAMS: "openclaw/" }, {}),
+    /non-empty org and team/,
+  );
+});
