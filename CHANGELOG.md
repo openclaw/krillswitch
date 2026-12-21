@@ -4,6 +4,10 @@ All notable changes to Krillswitch are documented in this file.
 
 ## [Unreleased]
 
+## [v0.6.5] - 2026-12-21
+
+**Highlights:** Hosted dashboard examples now use the public evaluation host, both change-log filters clear together, and benchmarks report the measured p95.
+
 ### Fixed
 
 - Use the public evaluation host in hosted dashboard examples, clear both change-log filters together, and correct the editor role description on local sign-in.
@@ -12,17 +16,17 @@ All notable changes to Krillswitch are documented in this file.
 
 ### Changed
 
-- Use Node.js 24.24.0 for release packaging, documentation, Worker builds, and native keyring checks. Update the SDK publisher to npm 11.21.3. The minimum supported Node.js version stays at 22.22.0.
-
-- Refresh the pinned GitHub Pages artifact uploader to 5.0.1. Thanks @dependabot.
-
 - Update dashboard React Router to 8.5.5 for navigation and fetcher fixes. Thanks @dependabot.
 
 - Upgrade the API Worker from Hono 4 to Hono 5.0.3. Thanks @dependabot.
 
+- Refresh compatible authentication, HTTP, dashboard, Worker, and test dependencies and CodeQL while preserving the Node.js floor, security overrides, and two-day cooldown; align the Better Auth schema generator with its runtime. Thanks @dependabot.
+
 - Update the Worker tools and React DOM tests to Undici 7.30.5 and 8.14.1. Pin pnpm 11.28.13 so installs recheck the dependency cooldown after registry changes.
 
-- Refresh compatible authentication, HTTP, dashboard, Worker, and test dependencies and CodeQL while preserving the Node.js floor, security overrides, and two-day cooldown; align the Better Auth schema generator with its runtime. Thanks @dependabot.
+- Use Node.js 24.24.0 for release packaging, documentation, Worker builds, and native keyring checks. Update the SDK publisher to npm 11.21.3. The minimum supported Node.js version stays at 22.22.0.
+
+- Refresh the pinned GitHub Pages artifact uploader to 5.0.1. Thanks @dependabot.
 
 ## [v0.6.4] - 2026-12-05
 
@@ -248,7 +252,8 @@ Cloudflare Workers resolve the destination again when connecting. DNS preflight 
 
 - Standardize local development, CI, and deployment commands on pnpm.
 
-[Unreleased]: https://github.com/openclaw/krillswitch/compare/v0.6.4...HEAD
+[Unreleased]: https://github.com/openclaw/krillswitch/compare/v0.6.5...HEAD
+[v0.6.5]: https://github.com/openclaw/krillswitch/compare/v0.6.4...v0.6.5
 [v0.6.4]: https://github.com/openclaw/krillswitch/compare/v0.6.3...v0.6.4
 [v0.6.3]: https://github.com/openclaw/krillswitch/compare/v0.6.2...v0.6.3
 [v0.6.2]: https://github.com/openclaw/krillswitch/compare/v0.6.1...v0.6.2
