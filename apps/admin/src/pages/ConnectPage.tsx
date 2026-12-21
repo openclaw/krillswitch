@@ -90,10 +90,6 @@ function Step({
   );
 }
 
-/** Time-to-first-flag: pick a project + environment, copy a working call.
- *  Admins get the real eval key inlined; other roles get a placeholder
- *  (keys are admin-scoped). The status step polls so the page flips to
- *  "connected" the moment the first request lands. */
 export function ConnectPage({ me }: { me: Me }) {
   const isAdmin = me.role === "admin";
   const projects = useQuery({
@@ -127,7 +123,12 @@ export function ConnectPage({ me }: { me: Me }) {
         (entry) => entry.environmentKey === activeEnvironment?.key,
       )?.evalKey ?? PLACEHOLDER_KEY)
     : PLACEHOLDER_KEY;
-  const origin = window.location.origin;
+  // The hosted dashboard rejects evaluation requests. Local and self-hosted
+  // Workers serve both routes from the same origin.
+  const origin =
+    window.location.origin === "https://switch.openclaw.ai"
+      ? "https://flags.openclaw.ai"
+      : window.location.origin;
 
   return (
     <section>

@@ -6,6 +6,8 @@ All notable changes to Krillswitch are documented in this file.
 
 ### Fixed
 
+- Use the public evaluation host in hosted dashboard examples, clear both change-log filters together, and correct the editor role description on local sign-in.
+
 - Point `pnpm bench` at the local Worker on port 8799 and report the measured 95th percentile instead of Autocannon’s p97.5.
 
 ### Changed

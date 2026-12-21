@@ -11,6 +11,10 @@ The production console is served at `https://switch.openclaw.ai` by the same Wor
 
 Admins create projects and environments, rotate evaluation keys, and delete environments. Editors and viewers can inspect the hierarchy but cannot alter these boundaries.
 
+## Connect your app
+
+Select a project and environment to copy a curl or JavaScript example. On the hosted dashboard the examples call `https://flags.openclaw.ai/v1/eval`. Local and self-hosted dashboards use their own origin. Only admins see the evaluation key in the example.
+
 ## Flags
 
 The flag detail view manages:
@@ -30,7 +34,7 @@ The Access area lists users and role grants, and lets admins mint or revoke CLI 
 
 ## Change log
 
-The change log supports project, flag, action, and actor inspection. Each detail page shows before/after values and stable actor attribution. Token mint/revoke entries contain token id, name, and role—never the plaintext credential.
+Filter by project or flag. **Clear filters** removes both filters and returns to the first page. Each detail page shows before/after values and stable actor attribution. Token mint/revoke entries contain token id, name, and role—never the plaintext credential.
 
 ## Webhooks
 
