@@ -3,7 +3,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { accessTokens, type TokenRole } from "../db/schema";
 import { type Actor, changeLogInsert } from "./changeLog";
 
-export const TOKEN_PREFIX = "ksat_";
+const TOKEN_PREFIX = "ksat_";
 
 export type TokenActor = { id: string; name: string; role: TokenRole };
 

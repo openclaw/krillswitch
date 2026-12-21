@@ -2,7 +2,15 @@ import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import {
   assertPublicHttpsWebhookUrl,
   assertResolvedWebhookUrl,
@@ -267,6 +275,48 @@ describe("webhook admin API", () => {
   });
 });
 
+async function queueDelivery(
+  url: string,
+  {
+    strictDelivery,
+    entries = 1,
+  }: { strictDelivery?: boolean; entries?: number } = {},
+) {
+  const db = drizzle(env.DB);
+  const tail = await db
+    .select({ rowid: sql<number>`coalesce(max(rowid), 0)` })
+    .from(changeLog)
+    .get();
+  const cursor = tail?.rowid ?? 0;
+  const hookId = crypto.randomUUID();
+  const entryIds = Array.from({ length: entries }, () => crypto.randomUUID());
+  onTestFinished(async () => {
+    await db.delete(webhooks).where(eq(webhooks.id, hookId));
+    await db.delete(changeLog).where(inArray(changeLog.id, entryIds));
+  });
+  await db.insert(webhooks).values({
+    id: hookId,
+    name: "Test subscriber",
+    url,
+    strictDelivery,
+    cursor,
+    createdAt: new Date(),
+  });
+  await db.insert(changeLog).values(
+    entryIds.map((id) => ({
+      id,
+      actorUserId: "test",
+      actorName: "Test",
+      action: "flag.update" as const,
+      target: "test",
+      createdAt: new Date(),
+    })),
+  );
+  const readHook = () =>
+    db.select().from(webhooks).where(eq(webhooks.id, hookId)).get();
+  return { db, cursor, hookId, readHook };
+}
+
 describe("drainWebhooks", () => {
   it("posts new change-log entries once and advances the cursor", async () => {
     const cookie = await devLogin("admin");
@@ -435,29 +485,7 @@ describe("drainWebhooks", () => {
   ])(
     "keeps checked legacy delivery for $url to $target",
     async ({ url, target, blocked, redirects }) => {
-      const db = drizzle(env.DB);
-      const tail = await db
-        .select({ rowid: sql<number>`coalesce(max(rowid), 0)` })
-        .from(changeLog)
-        .get();
-      const cursor = tail?.rowid ?? 0;
-      const hookId = crypto.randomUUID();
-      const entryId = crypto.randomUUID();
-      await db.insert(webhooks).values({
-        id: hookId,
-        name: "Legacy",
-        url,
-        cursor,
-        createdAt: new Date(),
-      });
-      await db.insert(changeLog).values({
-        id: entryId,
-        actorUserId: "test",
-        actorName: "test",
-        action: "flag.update",
-        target: "test",
-        createdAt: new Date(),
-      });
+      const { db, cursor, hookId, readHook } = await queueDelivery(url);
       const calls: string[] = [];
       const subscriber = (async (input: RequestInfo | URL) => {
         calls.push(String(input));
@@ -465,379 +493,178 @@ describe("drainWebhooks", () => {
           ? new Response(null, { status: 307, headers: { location: target } })
           : new Response("ok");
       }) as typeof fetch;
-      try {
-        await drainWebhooks(db, subscriber);
-        const row = await db
-          .select()
-          .from(webhooks)
-          .where(eq(webhooks.id, hookId))
-          .get();
-        expect(calls).toEqual(
-          blocked
-            ? [url]
-            : [url, ...Array.from({ length: redirects }, () => target)],
-        );
-        expect(row?.lastStatus).toBe(blocked ? "blocked" : "ok");
-        expect(row?.cursor).toBe(blocked ? cursor : cursor + 1);
-        const cookie = await devLogin("admin");
-        const listed = await SELF.fetch(`${BASE}/admin/webhooks`, {
-          headers: { cookie },
-        });
-        const result = await listed.json<{
-          webhooks: { id: string; warnings: string[] }[];
-        }>();
-        expect(
-          result.webhooks.find((hook) => hook.id === hookId)?.warnings,
-        ).toHaveLength(1);
-      } finally {
-        await db.delete(webhooks).where(eq(webhooks.id, hookId));
-        await db.delete(changeLog).where(eq(changeLog.id, entryId));
-      }
+
+      await drainWebhooks(db, subscriber);
+      const row = await readHook();
+      expect(calls).toEqual(
+        blocked
+          ? [url]
+          : [url, ...Array.from({ length: redirects }, () => target)],
+      );
+      expect(row?.lastStatus).toBe(blocked ? "blocked" : "ok");
+      expect(row?.cursor).toBe(blocked ? cursor : cursor + 1);
+      const cookie = await devLogin("admin");
+      const listed = await SELF.fetch(`${BASE}/admin/webhooks`, {
+        headers: { cookie },
+      });
+      const result = await listed.json<{
+        webhooks: { id: string; warnings: string[] }[];
+      }>();
+      expect(
+        result.webhooks.find((hook) => hook.id === hookId)?.warnings,
+      ).toHaveLength(1);
     },
   );
 
   it("rechecks DNS before delivery and retains the cursor when a hostname turns private", async () => {
-    const db = drizzle(env.DB);
-    const tail = await db
-      .select({ rowid: sql<number>`coalesce(max(rowid), 0)` })
-      .from(changeLog)
-      .get();
-    const cursor = tail?.rowid ?? 0;
-    const hookId = crypto.randomUUID();
-    const entryId = crypto.randomUUID();
-    await db.insert(webhooks).values({
-      id: hookId,
-      name: "Rebound",
-      url: "https://private.example/hook",
-      strictDelivery: true,
-      cursor,
-      createdAt: new Date(),
-    });
-    await db.insert(changeLog).values({
-      id: entryId,
-      actorUserId: "test",
-      actorName: "test",
-      action: "flag.update",
-      target: "test",
-      createdAt: new Date(),
-    });
+    const { db, cursor, readHook } = await queueDelivery(
+      "https://private.example/hook",
+      { strictDelivery: true },
+    );
     let calls = 0;
-    try {
-      await drainWebhooks(db, (async () => {
-        calls++;
-        return new Response("ok");
-      }) as typeof fetch);
-      const row = await db
-        .select()
-        .from(webhooks)
-        .where(eq(webhooks.id, hookId))
-        .get();
-      expect(calls).toBe(0);
-      expect(row?.cursor).toBe(cursor);
-      expect(row?.lastStatus).toBe("blocked");
-    } finally {
-      await db.delete(webhooks).where(eq(webhooks.id, hookId));
-      await db.delete(changeLog).where(eq(changeLog.id, entryId));
-    }
+
+    await drainWebhooks(db, (async () => {
+      calls++;
+      return new Response("ok");
+    }) as typeof fetch);
+    const row = await readHook();
+    expect(calls).toBe(0);
+    expect(row?.cursor).toBe(cursor);
+    expect(row?.lastStatus).toBe("blocked");
   });
 
   it("stops an old legacy drain when the same URL is migrated to strict delivery", async () => {
-    const db = drizzle(env.DB);
-    const tail = await db
-      .select({ rowid: sql<number>`coalesce(max(rowid), 0)` })
-      .from(changeLog)
-      .get();
-    const cursor = tail?.rowid ?? 0;
-    const hookId = crypto.randomUUID();
-    const entryId = crypto.randomUUID();
     const url = "https://legacy.example/hook";
-    await db.insert(webhooks).values({
-      id: hookId,
-      name: "Legacy",
-      url,
-      cursor,
-      createdAt: new Date(),
-    });
-    await db.insert(changeLog).values({
-      id: entryId,
-      actorUserId: "test",
-      actorName: "test",
-      action: "flag.update",
-      target: "test",
-      createdAt: new Date(),
-    });
+    const { db, cursor, hookId, readHook } = await queueDelivery(url);
     const calls: string[] = [];
-    try {
-      await drainWebhooks(db, (async (input: RequestInfo | URL) => {
-        calls.push(String(input));
-        if (calls.length === 1)
-          await setWebhookUrl(db, {
-            id: hookId,
-            url,
-            actor: { id: "test", name: "Test" },
-          });
-        return new Response(null, {
-          status: 307,
-          headers: { location: "https://next.example/hook" },
+
+    await drainWebhooks(db, (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      if (calls.length === 1)
+        await setWebhookUrl(db, {
+          id: hookId,
+          url,
+          actor: { id: "test", name: "Test" },
         });
-      }) as typeof fetch);
-      const row = await db
-        .select()
-        .from(webhooks)
-        .where(eq(webhooks.id, hookId))
-        .get();
-      expect(calls).toEqual([url]);
-      expect(row?.strictDelivery).toBe(true);
-      expect(row?.lastStatus).toBeNull();
-      expect(row?.cursor).toBe(cursor);
-    } finally {
-      await db.delete(webhooks).where(eq(webhooks.id, hookId));
-      await db.delete(changeLog).where(eq(changeLog.id, entryId));
-    }
+      return new Response(null, {
+        status: 307,
+        headers: { location: "https://next.example/hook" },
+      });
+    }) as typeof fetch);
+    const row = await readHook();
+    expect(calls).toEqual([url]);
+    expect(row?.strictDelivery).toBe(true);
+    expect(row?.lastStatus).toBeNull();
+    expect(row?.cursor).toBe(cursor);
   });
 
   it("does not POST a stored private URL or advance its cursor", async () => {
-    const db = drizzle(env.DB);
-    const tail = await db
-      .select({ rowid: sql<number>`coalesce(max(rowid), 0)` })
-      .from(changeLog)
-      .get();
-    const hookId = crypto.randomUUID();
-    const entryId = crypto.randomUUID();
-    const cursor = tail?.rowid ?? 0;
-    await db.insert(webhooks).values({
-      id: hookId,
-      name: "Legacy metadata",
-      url: "https://169.254.169.254/latest/meta-data",
-      cursor,
-      createdAt: new Date(),
-    });
-    await db.insert(changeLog).values({
-      id: entryId,
-      actorUserId: "blocked-test",
-      actorName: "Blocked test",
-      action: "flag.update",
-      target: "blocked-test",
-      createdAt: new Date(),
-    });
-    try {
-      const posts: string[] = [];
-      const fakeFetch = (async (input: RequestInfo | URL) => {
-        posts.push(String(input));
-        return new Response("ok");
-      }) as typeof fetch;
-      await drainWebhooks(db, fakeFetch);
-      expect(posts).toEqual([]);
-      const row = await db
-        .select()
-        .from(webhooks)
-        .where(eq(webhooks.id, hookId))
-        .get();
-      expect(row?.cursor).toBe(cursor);
-      expect(row?.lastStatus).toBe("blocked");
-    } finally {
-      await db.delete(webhooks).where(eq(webhooks.id, hookId));
-      await db.delete(changeLog).where(eq(changeLog.id, entryId));
-    }
+    const { db, cursor, readHook } = await queueDelivery(
+      "https://169.254.169.254/latest/meta-data",
+    );
+    const posts: string[] = [];
+    const fakeFetch = (async (input: RequestInfo | URL) => {
+      posts.push(String(input));
+      return new Response("ok");
+    }) as typeof fetch;
+    await drainWebhooks(db, fakeFetch);
+    expect(posts).toEqual([]);
+    const row = await readHook();
+    expect(row?.cursor).toBe(cursor);
+    expect(row?.lastStatus).toBe("blocked");
   });
 
   it("does not follow a redirect and does not commit a replaced URL", async () => {
-    const db = drizzle(env.DB);
-    const tail = await db
-      .select({ rowid: sql<number>`coalesce(max(rowid), 0)` })
-      .from(changeLog)
-      .get();
-    const hookId = crypto.randomUUID();
-    const entryId = crypto.randomUUID();
-    const cursor = tail?.rowid ?? 0;
     const oldUrl = "https://old.example/hook";
     const newUrl = "https://new.example/hook";
-    await db.insert(webhooks).values({
-      id: hookId,
-      name: "Replace during drain",
-      url: oldUrl,
-      cursor,
-      createdAt: new Date(),
-    });
-    await db.insert(changeLog).values({
-      id: entryId,
-      actorUserId: "race-test",
-      actorName: "Race test",
-      action: "flag.update",
-      target: "race-test",
-      createdAt: new Date(),
-    });
-    try {
-      const calls: { url: string; redirect: RequestRedirect | undefined }[] =
-        [];
-      const racingFetch = (async (
-        input: RequestInfo | URL,
-        init?: RequestInit,
-      ) => {
-        calls.push({ url: String(input), redirect: init?.redirect });
-        await db
-          .update(webhooks)
-          .set({ url: newUrl })
-          .where(eq(webhooks.id, hookId));
-        return new Response(null, {
-          status: 307,
-          headers: { location: "https://169.254.169.254/latest/meta-data" },
-        });
-      }) as typeof fetch;
-      await drainWebhooks(db, racingFetch);
-      expect(calls).toEqual([{ url: oldUrl, redirect: "manual" }]);
-      const replaced = await db
-        .select()
-        .from(webhooks)
-        .where(eq(webhooks.id, hookId))
-        .get();
-      expect(replaced?.url).toBe(newUrl);
-      expect(replaced?.cursor).toBe(cursor);
+    const { db, cursor, hookId, readHook } = await queueDelivery(oldUrl);
+    const calls: { url: string; redirect: RequestRedirect | undefined }[] = [];
+    const racingFetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      calls.push({ url: String(input), redirect: init?.redirect });
+      await db
+        .update(webhooks)
+        .set({ url: newUrl })
+        .where(eq(webhooks.id, hookId));
+      return new Response(null, {
+        status: 307,
+        headers: { location: "https://169.254.169.254/latest/meta-data" },
+      });
+    }) as typeof fetch;
+    await drainWebhooks(db, racingFetch);
+    expect(calls).toEqual([{ url: oldUrl, redirect: "manual" }]);
+    const replaced = await readHook();
+    expect(replaced?.url).toBe(newUrl);
+    expect(replaced?.cursor).toBe(cursor);
 
-      calls.length = 0;
-      const followUp = (async (
-        input: RequestInfo | URL,
-        init?: RequestInit,
-      ) => {
-        calls.push({ url: String(input), redirect: init?.redirect });
-        return new Response("ok");
-      }) as typeof fetch;
-      await drainWebhooks(db, followUp);
-      expect(calls).toEqual([{ url: newUrl, redirect: "manual" }]);
-      const delivered = await db
-        .select()
-        .from(webhooks)
-        .where(eq(webhooks.id, hookId))
-        .get();
-      expect(delivered?.cursor).toBeGreaterThan(cursor);
-      expect(delivered?.lastStatus).toBe("ok");
-    } finally {
-      await db.delete(webhooks).where(eq(webhooks.id, hookId));
-      await db.delete(changeLog).where(eq(changeLog.id, entryId));
-    }
+    calls.length = 0;
+    const followUp = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), redirect: init?.redirect });
+      return new Response("ok");
+    }) as typeof fetch;
+    await drainWebhooks(db, followUp);
+    expect(calls).toEqual([{ url: newUrl, redirect: "manual" }]);
+    const delivered = await readHook();
+    expect(delivered?.cursor).toBeGreaterThan(cursor);
+    expect(delivered?.lastStatus).toBe("ok");
   });
 
   it("records a redirect and does not request the Location target", async () => {
-    const db = drizzle(env.DB);
-    const tail = await db
-      .select({ rowid: sql<number>`coalesce(max(rowid), 0)` })
-      .from(changeLog)
-      .get();
-    const hookId = crypto.randomUUID();
-    const entryId = crypto.randomUUID();
-    const cursor = tail?.rowid ?? 0;
-    await db.insert(webhooks).values({
-      id: hookId,
-      name: "Redirect",
-      strictDelivery: true,
-      url: "https://redirect.example/hook",
-      cursor,
-      createdAt: new Date(),
-    });
-    await db.insert(changeLog).values({
-      id: entryId,
-      actorUserId: "redirect-test",
-      actorName: "Redirect test",
-      action: "flag.update",
-      target: "redirect-test",
-      createdAt: new Date(),
-    });
-    try {
-      const calls: string[] = [];
-      const fakeFetch = (async (
-        input: RequestInfo | URL,
-        init?: RequestInit,
-      ) => {
-        calls.push(String(input));
-        expect(init?.redirect).toBe("manual");
-        return new Response(null, {
-          status: 307,
-          headers: { location: "https://169.254.169.254/latest/meta-data" },
-        });
-      }) as typeof fetch;
-      await drainWebhooks(db, fakeFetch);
-      expect(calls).toEqual(["https://redirect.example/hook"]);
-      const row = await db
-        .select()
-        .from(webhooks)
-        .where(eq(webhooks.id, hookId))
-        .get();
-      expect(row?.lastStatus).toBe("redirect");
-      expect(row?.cursor).toBeGreaterThan(cursor);
-    } finally {
-      await db.delete(webhooks).where(eq(webhooks.id, hookId));
-      await db.delete(changeLog).where(eq(changeLog.id, entryId));
-    }
+    const { db, cursor, readHook } = await queueDelivery(
+      "https://redirect.example/hook",
+      { strictDelivery: true },
+    );
+    const calls: string[] = [];
+    const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(String(input));
+      expect(init?.redirect).toBe("manual");
+      return new Response(null, {
+        status: 307,
+        headers: { location: "https://169.254.169.254/latest/meta-data" },
+      });
+    }) as typeof fetch;
+    await drainWebhooks(db, fakeFetch);
+    expect(calls).toEqual(["https://redirect.example/hook"]);
+    const row = await readHook();
+    expect(row?.lastStatus).toBe("redirect");
+    expect(row?.cursor).toBeGreaterThan(cursor);
   });
 
   it("keeps a completed POST when the same URL is disabled during delivery", async () => {
-    const db = drizzle(env.DB);
-    const tail = await db
-      .select({ rowid: sql<number>`coalesce(max(rowid), 0)` })
-      .from(changeLog)
-      .get();
-    const hookId = crypto.randomUUID();
-    const entryIds = [crypto.randomUUID(), crypto.randomUUID()];
-    const cursor = tail?.rowid ?? 0;
     const url = "https://disable.example/hook";
-    await db.insert(webhooks).values({
-      id: hookId,
-      name: "Disable during drain",
-      url,
-      cursor,
-      createdAt: new Date(),
+    const { db, cursor, hookId, readHook } = await queueDelivery(url, {
+      entries: 2,
     });
-    await db.insert(changeLog).values(
-      entryIds.map((id) => ({
-        id,
-        actorUserId: "disable-test",
-        actorName: "Disable test",
-        action: "flag.update" as const,
-        target: "disable-test",
-        createdAt: new Date(),
-      })),
-    );
-    try {
-      const calls: string[] = [];
-      const disablingFetch = (async (input: RequestInfo | URL) => {
-        calls.push(String(input));
-        await db
-          .update(webhooks)
-          .set({ enabled: false })
-          .where(eq(webhooks.id, hookId));
-        return new Response("ok");
-      }) as typeof fetch;
-      await drainWebhooks(db, disablingFetch);
-      expect(calls).toEqual([url]);
-      const paused = await db
-        .select()
-        .from(webhooks)
-        .where(eq(webhooks.id, hookId))
-        .get();
-      expect(paused?.enabled).toBe(false);
-      expect(paused?.cursor).toBeGreaterThan(cursor);
-      const advanced = paused?.cursor ?? cursor;
-
+    const calls: string[] = [];
+    const disablingFetch = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
       await db
         .update(webhooks)
-        .set({ enabled: true })
+        .set({ enabled: false })
         .where(eq(webhooks.id, hookId));
-      calls.length = 0;
-      const resumed = (async (input: RequestInfo | URL) => {
-        calls.push(String(input));
-        return new Response("ok");
-      }) as typeof fetch;
-      await drainWebhooks(db, resumed);
-      expect(calls).toEqual([url]);
-      const done = await db
-        .select()
-        .from(webhooks)
-        .where(eq(webhooks.id, hookId))
-        .get();
-      expect(done?.cursor).toBeGreaterThan(advanced);
-    } finally {
-      await db.delete(webhooks).where(eq(webhooks.id, hookId));
-      await db.delete(changeLog).where(inArray(changeLog.id, entryIds));
-    }
+      return new Response("ok");
+    }) as typeof fetch;
+    await drainWebhooks(db, disablingFetch);
+    expect(calls).toEqual([url]);
+    const paused = await readHook();
+    expect(paused?.enabled).toBe(false);
+    expect(paused?.cursor).toBeGreaterThan(cursor);
+    const advanced = paused?.cursor ?? cursor;
+
+    await db
+      .update(webhooks)
+      .set({ enabled: true })
+      .where(eq(webhooks.id, hookId));
+    calls.length = 0;
+    const resumed = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response("ok");
+    }) as typeof fetch;
+    await drainWebhooks(db, resumed);
+    expect(calls).toEqual([url]);
+    const done = await readHook();
+    expect(done?.cursor).toBeGreaterThan(advanced);
   });
 });
