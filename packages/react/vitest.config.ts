@@ -8,6 +8,5 @@ export default defineConfig({
         url: "http://localhost/",
       },
     },
-    setupFiles: ["./test/setup.ts"],
   },
 });

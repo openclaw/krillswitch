@@ -85,9 +85,7 @@ import {
   WebhookUrlError,
 } from "./webhooks";
 
-// One identity shape for both session users and access tokens. Handlers read
-// `actor` for change-log attribution and /me; only the session path also has a
-// full SessionUser, which nothing past the middleware needs.
+// Session and token requests use the same identity for audit attribution.
 type Actor = {
   kind: "session" | "token";
   id: string;
