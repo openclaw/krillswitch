@@ -63,6 +63,6 @@ The public eval path accepts any browser origin because evaluation keys are publ
 
 ## Host boundary
 
-Production evaluation lives at `https://flags.openclaw.ai`. Only `POST` and `OPTIONS` on `/v1/eval` are exposed there. Dashboard assets, auth, and `/admin/*` return 404.
+Production evaluation lives at `https://flags.openclaw.ai`. This host serves `POST /v1/eval`, `GET /v1/stream`, the bulk and single-flag OFREP routes under `POST /ofrep/v1/evaluate/flags`, and their CORS preflights. Dashboard assets, auth, and `/admin/*` return 404.
 
 The management API lives under `/admin/*` on `https://switch.openclaw.ai`, behind Cloudflare Access. Its routes are intended for the dashboard and CLI, not as a stable third-party API.

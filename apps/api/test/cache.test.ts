@@ -2,20 +2,8 @@ import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { EvalResponseBody } from "@openclaw/krillswitch-core";
 import { beforeEach, describe, expect, it } from "vitest";
-import seedSql from "../seed/seed.sql?raw";
 import { clearConfigCache } from "../src/configCache";
-
-const DEV_EVAL_KEY = "ks_clawhub_development_local";
-
-async function applySeed(): Promise<void> {
-  const statements = seedSql
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("--"));
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
-}
+import { applySeed, DEV_EVAL_KEY } from "./fixtures";
 
 async function postEval(): Promise<Response> {
   return SELF.fetch("https://krillswitch.test/v1/eval", {

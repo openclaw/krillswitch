@@ -1,28 +1,28 @@
 # krillswitch
 
-OpenClaw's self-hosted feature flag service: a Cloudflare Worker (Hono + D1 +
-Drizzle) with a pure TypeScript evaluator and typed SDKs. Replaces
-LaunchDarkly for ClawHub.
+OpenClaw's self-hosted feature flag service runs on a Cloudflare Worker with
+D1 storage. Use the TypeScript evaluator for local decisions or the React SDK
+to fetch flags and hydrate server-rendered pages.
 
-Documentation: <https://krillswitch.com>
+[Documentation](https://krillswitch.com)
 
 ## Local development
 
-No Cloudflare account needed — everything runs in wrangler local mode.
+Use Node.js 22.22.0 or newer and the pnpm version pinned in `package.json`.
+Local development runs without a Cloudflare account.
 
 ```sh
 corepack pnpm install
 pnpm dev
 ```
 
-`pnpm dev` creates `.dev.vars` from its example on first run, builds the admin
-dashboard, applies D1 migrations, seeds a
-`clawhub` project with a boolean `souls` flag, and starts the worker on
-http://localhost:8799 (the dashboard is served at that root; sign in with a
-dev persona — admin, editor, viewer, or nogrant. For real GitHub login, put
-OAuth app credentials in `.dev.vars`; see `.dev.vars.example`).
+`pnpm dev` builds the dashboard, copies the local development settings
+from the example on first run, applies D1 migrations and seeds four flags in
+the `clawhub` project.
+Open http://localhost:8799 and sign in as an admin, editor, viewer or user
+without a role grant.
 
-Evaluate the seeded flag:
+Evaluate the development environment with the seeded public key.
 
 ```sh
 curl -s -X POST http://localhost:8799/v1/eval \
@@ -31,9 +31,13 @@ curl -s -X POST http://localhost:8799/v1/eval \
   -d '{"context":{"key":"some-user"}}'
 ```
 
+The response includes the following flag.
+
 ```json
 {"flags":{"souls":{"value":true,"variationId":"var_souls_on","reason":{"kind":"default"}}}}
 ```
+
+To try a change, toggle `souls` in the development environment and repeat the request.
 
 ## SDK installation
 
@@ -46,35 +50,27 @@ Both packages publish in lockstep. Use the core package for framework-neutral
 evaluation and shared contracts, or the React package for typed hooks, SSR, and
 hydration support.
 
-Toggle the flag in local D1 and the next response flips:
-
-```sh
-cd apps/api
-pnpm exec wrangler d1 execute krillswitch --local \
-  --command "UPDATE flag_environments SET enabled = 0 WHERE id = 'fe_souls_dev'"
-```
-
 ## Workspace
 
 - `apps/api` — the Worker: `POST /v1/eval`, session-guarded `/admin/*` API,
-  better-auth under `/api/auth/*`, D1 schema, seed fixture.
+  Better Auth under `/api/auth/*`, D1 schema, seed fixture.
 - `apps/admin` — the admin dashboard SPA (React + Vite), served from Worker
   assets.
 - `packages/core` — `@openclaw/krillswitch-core`: flag/context types and the
   pure `evaluateFlag` function (no I/O).
 - `packages/react` — typed React provider and hooks with local defaults,
   scoped persistence, ETags, and background refresh.
-- `packages/cli` — human- and agent-friendly flag management with stable JSON.
+- `packages/cli` — flag management CLI with JSON output for scripts.
 - `docs` — Markdown source for the GitHub Pages documentation site.
 
 ## Benchmarks
 
 ```sh
-pnpm bench                                          # against the local stack
+pnpm bench  # run against pnpm dev on http://localhost:8799
 TARGET_URL=https://… TARGET_LABEL=workers-dev pnpm bench
 ```
 
-Three scenarios run against `POST /v1/eval` and a dated JSON report lands in
+Four scenarios run against `POST /v1/eval` and a dated JSON report lands in
 `bench/results/` (UTC date + target label):
 
 - **sustained** — autocannon load (default 25 connections, 15s) for
@@ -84,8 +80,11 @@ Three scenarios run against `POST /v1/eval` and a dated JSON report lands in
   response's `Server-Timing` (cache hit/miss, eval/config/total processing).
   Workers isolate timers only advance on I/O, so 0ms hit-path processing
   means evaluation did no I/O.
+- **cold path** — requests spaced 1.2 seconds apart exercise D1 after the configuration cache expires.
 - **miss cadence** — 10s of unloaded sampling; misses ≈ elapsed seconds
   proves at most one D1 read per second per environment.
+
+The sustained p95 uses the nearest rank of completed responses in whole milliseconds. It is `null` when no responses complete.
 
 Tool version is pinned (`autocannon` in root devDependencies) so results
 stay comparable. Keep load modest against deployed targets.
@@ -93,7 +92,7 @@ stay comparable. Keep load modest against deployed targets.
 ## Commands
 
 ```sh
-pnpm test       # core unit tests + worker integration tests (vitest)
+pnpm test       # script, SDK, CLI and Worker tests
 pnpm typecheck  # tsc across workspaces (generates worker types first)
 pnpm lint       # biome check
 pnpm lint:fix   # biome check --write
@@ -108,7 +107,7 @@ version declared in the root `package.json`. The core and React SDKs use
 lockstep `sdk-vX.Y.Z` tags and publish through npm trusted publishing. Their
 `prepack` scripts compile ESM and TypeScript declarations;
 `pnpm verify:sdk-packages` checks the exact tarballs before publication.
-The current SDK release is `0.0.1`.
+See [SDK release notes](SDK_CHANGELOG.md) for published versions.
 
 ## Security
 

@@ -12,12 +12,9 @@ import { EmptyState } from "../components/EmptyState";
 import { Pagination } from "../components/Pagination";
 import { TableSkeleton } from "../components/Skeleton";
 import { TableFrame } from "../components/TableFrame";
+import { formatDate } from "../dates";
 
 const PAGE_SIZE = 10;
-
-function formatWhen(timestamp: number | null): string {
-  return timestamp ? new Date(timestamp).toLocaleDateString() : "never";
-}
 
 export function TokensPage() {
   const queryClient = useQueryClient();
@@ -97,8 +94,8 @@ export function TokensPage() {
                   >
                     <td>{token.name}</td>
                     <td className="muted">{token.role}</td>
-                    <td className="muted">{formatWhen(token.createdAt)}</td>
-                    <td className="muted">{formatWhen(token.lastUsedAt)}</td>
+                    <td className="muted">{formatDate(token.createdAt)}</td>
+                    <td className="muted">{formatDate(token.lastUsedAt)}</td>
                     <td className="td-remove">
                       {token.revokedAt ? (
                         <span className="muted">revoked</span>

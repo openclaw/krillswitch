@@ -5,18 +5,22 @@ description: Operate KrillSwitch from a terminal or coding agent with stable JSO
 
 # CLI
 
-## Design contract
+## Build and run
 
-The CLI is built for humans and agents. Every command supports `--json`, diagnostics go to stderr, and failures exit nonzero. Interactive terminals can choose projects and environments; non-interactive callers receive exact usage plus available keys.
-
-## Install and build
-
-The package is private until its go-live npm publication. Build it from the workspace:
+The CLI is private. Build it from the workspace root. On macOS or Linux, put
+`~/.local/bin` on your shell’s startup `PATH` and create the link once. The
+same link works after rebuilding and in new shells.
 
 ```sh
 pnpm --dir packages/cli build
-node packages/cli/dist/index.js --help
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/packages/cli/dist/index.js" "$HOME/.local/bin/krillswitch"
+krillswitch --help
 ```
+
+You can also run `node packages/cli/dist/index.js --help` directly.
+
+Management commands accept `--json` for scripts. Errors exit nonzero and diagnostics go to stderr. Interactive commands can prompt for missing project and environment keys.
 
 ## Onboard
 
@@ -34,12 +38,17 @@ Non-secret settings live in `~/.krillswitch.json`. The token lives in macOS Keyc
 
 ```sh
 krillswitch projects list --json
+krillswitch refs . -p clawhub -e development --json
 krillswitch flags list -p clawhub -e production --json
 krillswitch flags get souls -p clawhub -e production --json
 krillswitch flags toggle souls -p clawhub -e production --off --json
 krillswitch eval -p clawhub -e production -k user-123 --attr role=admin --json
 krillswitch log tail --project clawhub --limit 75 --json
 ```
+
+`refs [dir]` scans a source tree for the environment’s flag keys. It defaults to the current directory.
+
+For `flags create`, repeat `--variation` to define the values in order. Both `--default-index` and `--off-index` are zero-based. They default to the first and last variation respectively.
 
 Use `krillswitch completion install zsh`, `bash`, or `fish` for persistent shell completion.
 

@@ -1,19 +1,14 @@
-import {
-  type EvalResponseBody,
-  evaluateFlag,
-  type FlagEvaluation,
-} from "@openclaw/krillswitch-core";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { z } from "zod";
 import { adminRoutes } from "./admin/routes";
 import { createAuth } from "./auth/auth";
 import { isDevPersonaAuthEnabled } from "./auth/devAuth";
 import { getEnvironmentConfig } from "./configCache";
 import {
   bearerToken,
-  evalBodyEtag,
-  matchesEtag,
+  conditionalEvalResponse,
+  evalRequestSchema,
+  evaluateFlags,
   recordEvalStats,
 } from "./evalShared";
 import { ofrepRoutes } from "./ofrep";
@@ -36,15 +31,6 @@ const PUBLIC_EVAL_PATH = "/v1/eval";
 const OFREP_PREFIX = "/ofrep/";
 // SSE change signal; GET because EventSource cannot POST.
 const PUBLIC_STREAM_PATH = "/v1/stream";
-
-const evalRequestSchema = z.object({
-  context: z.object({
-    key: z.string().min(1),
-    attributes: z
-      .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
-      .optional(),
-  }),
-});
 
 const app = new Hono<{ Bindings: Bindings }>();
 
@@ -71,36 +57,15 @@ app.use("*", async (c, next) => {
   await next();
 });
 
-// Eval keys are public flag-set identifiers, not secrets; any browser
-// origin may evaluate.
-app.use(
-  "/v1/*",
-  cors({
-    origin: "*",
-    allowHeaders: ["authorization", "content-type", "if-none-match"],
-    // Browsers hide non-safelisted response headers on CORS requests;
-    // without this the SDK can never send If-None-Match.
-    exposeHeaders: ["ETag", "Server-Timing"],
-    // The public eval API has a stable CORS policy, so avoid a preflight
-    // round-trip on every browser poll.
-    maxAge: 86_400,
-  }),
-);
-
-// OFREP clients (OpenFeature web SDKs) get the same open CORS policy.
-app.use(
-  "/ofrep/*",
-  cors({
-    origin: "*",
-    allowHeaders: ["authorization", "content-type", "if-none-match"],
-    // Browsers hide non-safelisted response headers on CORS requests;
-    // without this the SDK can never send If-None-Match.
-    exposeHeaders: ["ETag", "Server-Timing"],
-    // The public eval API has a stable CORS policy, so avoid a preflight
-    // round-trip on every browser poll.
-    maxAge: 86_400,
-  }),
-);
+// Evaluation keys are public. Expose the headers browsers need for conditional polls.
+const evalCors = cors({
+  origin: "*",
+  allowHeaders: ["authorization", "content-type", "if-none-match"],
+  exposeHeaders: ["ETag", "Server-Timing"],
+  maxAge: 86_400,
+});
+app.use("/v1/*", evalCors);
+app.use("/ofrep/*", evalCors);
 
 // better-auth owns /api/auth/* (session lookup, sign-out, future providers).
 app.on(["GET", "POST"], "/api/auth/*", (c) => {
@@ -114,7 +79,7 @@ app.route("/admin", adminRoutes);
 app.route("/ofrep", ofrepRoutes);
 app.route("/", streamRoutes);
 
-app.post("/v1/eval", async (c) => {
+app.post(PUBLIC_EVAL_PATH, async (c) => {
   const requestStart = performance.now();
   const evalKey = bearerToken(c.req.header("authorization"));
   if (!evalKey) {
@@ -139,14 +104,7 @@ app.post("/v1/eval", async (c) => {
   // No I/O below: in-isolate timers only advance on I/O, so a 0ms eval
   // duration is itself evidence the hot path never left the isolate.
   const evalStart = performance.now();
-  const evaluated: Record<string, FlagEvaluation> = {};
-  for (const flagConfig of config.flags) {
-    evaluated[flagConfig.key] = evaluateFlag(
-      flagConfig,
-      context,
-      config.segments,
-    );
-  }
+  const flags = evaluateFlags(config, context);
   const evalMs = performance.now() - evalStart;
 
   c.header(
@@ -163,18 +121,7 @@ app.post("/v1/eval", async (c) => {
   // understates the count.
   c.executionCtx.waitUntil(recordEvalStats(c.env.DB, config.environmentId));
 
-  const body: EvalResponseBody = { flags: evaluated };
-  const serialized = JSON.stringify(body);
-  const etag = evalBodyEtag(serialized);
-  // Evaluations are personalized by context. The SDK owns its ETag and
-  // local-storage cache; shared HTTP/CDN caches must never store this body.
-  c.header("Cache-Control", "private, no-store");
-  c.header("ETag", etag);
-  if (matchesEtag(c.req.header("if-none-match"), etag)) {
-    return c.body(null, 304);
-  }
-  c.header("content-type", "application/json");
-  return c.body(serialized, 200);
+  return conditionalEvalResponse(c, flags);
 });
 
 // `run_worker_first` lets the hostname policy above protect static assets.

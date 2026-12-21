@@ -1,52 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  api,
-  type Me,
-  type RuleOperator,
-  type Segment,
-  type SegmentBody,
-} from "../api";
+import { api, type Me, type Segment, type SegmentBody } from "../api";
+import { AttributeFields } from "../components/AttributeFields";
 import { UsersIcon } from "../components/brand";
 import { EmptyState } from "../components/EmptyState";
 import { BlockSkeleton } from "../components/Skeleton";
-import { OPERATOR_LABELS, OPERATOR_ORDER } from "../operatorLabels";
-import { SINGLE_VALUE_OPERATORS } from "./flagDetail/draft";
-
-function splitList(raw: string): string[] {
-  return raw
-    .split(/[,\n]/)
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-}
-
-/** "true"/"false" and numerics compare as their typed values in rules. */
-function coerceValue(entry: string): string | number | boolean {
-  if (entry === "true") return true;
-  if (entry === "false") return false;
-  const numeric = Number(entry);
-  if (entry.trim() !== "" && Number.isFinite(numeric)) return numeric;
-  return entry;
-}
-
-type RuleDraft = {
-  attribute: string;
-  operator: RuleOperator;
-  valuesRaw: string;
-};
+import { type AttributeDraft, parseAttributeRule, splitList } from "../rules";
 
 type EditorState = {
   name: string;
   keysRaw: string;
-  rules: RuleDraft[];
+  rules: AttributeDraft[];
 };
 
 function toEditor(segment: Segment): EditorState {
@@ -67,21 +32,9 @@ function toBody(state: EditorState): SegmentBody | { error: string } {
   }
   const rules: SegmentBody["rules"] = [];
   for (const rule of state.rules) {
-    if (rule.attribute.trim() === "") {
-      return { error: "a rule is missing its attribute name" };
-    }
-    const values = splitList(rule.valuesRaw).map(coerceValue);
-    if (values.length === 0) {
-      return { error: "a rule has no values to match" };
-    }
-    if (SINGLE_VALUE_OPERATORS.has(rule.operator) && values.length !== 1) {
-      return { error: "a comparison rule needs exactly one value" };
-    }
-    rules.push({
-      attribute: rule.attribute.trim(),
-      operator: rule.operator,
-      values,
-    });
+    const parsed = parseAttributeRule(rule);
+    if ("error" in parsed) return parsed;
+    rules.push(parsed);
   }
   return {
     name: state.name.trim(),
@@ -178,68 +131,15 @@ function SegmentEditorFields({
           key={index}
         >
           <span className="targeting-arrow muted">if</span>
-          <input
-            className="oc-input input-mono targeting-attribute"
-            placeholder="attribute"
-            aria-label={`Segment rule ${index + 1} attribute`}
-            value={rule.attribute}
+          <AttributeFields
+            label={`Segment rule ${index + 1}`}
+            rule={rule}
             disabled={disabled}
-            onChange={(event) =>
+            onChange={(patch) =>
               onChange({
                 ...state,
                 rules: state.rules.map((row, position) =>
-                  position === index
-                    ? { ...row, attribute: event.target.value }
-                    : row,
-                ),
-              })
-            }
-          />
-          <Select
-            value={rule.operator}
-            disabled={disabled}
-            onValueChange={(operator) =>
-              onChange({
-                ...state,
-                rules: state.rules.map((row, position) =>
-                  position === index
-                    ? { ...row, operator: operator as RuleOperator }
-                    : row,
-                ),
-              })
-            }
-          >
-            <SelectTrigger
-              aria-label={`Segment rule ${index + 1} operator`}
-              className="w-[130px]"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {OPERATOR_ORDER.map((operator) => (
-                <SelectItem key={operator} value={operator}>
-                  {OPERATOR_LABELS[operator]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <input
-            className="oc-input input-mono targeting-values"
-            placeholder={
-              SINGLE_VALUE_OPERATORS.has(rule.operator)
-                ? "one value"
-                : "values, comma separated"
-            }
-            aria-label={`Segment rule ${index + 1} values`}
-            value={rule.valuesRaw}
-            disabled={disabled}
-            onChange={(event) =>
-              onChange({
-                ...state,
-                rules: state.rules.map((row, position) =>
-                  position === index
-                    ? { ...row, valuesRaw: event.target.value }
-                    : row,
+                  position === index ? { ...row, ...patch } : row,
                 ),
               })
             }

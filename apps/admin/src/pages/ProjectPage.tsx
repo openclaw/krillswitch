@@ -23,9 +23,10 @@ import { EnvBadge, isProductionEnv } from "../components/EnvBadge";
 import { GuardrailDialog } from "../components/GuardrailDialog";
 import { KeysSection } from "../components/KeysSection";
 import { BlockSkeleton, TableSkeleton } from "../components/Skeleton";
-import { Sparkline, usageSeries } from "../components/Sparkline";
+import { DAY_MS, Sparkline, usageSeries } from "../components/Sparkline";
 import { Switch } from "../components/Switch";
 import { TableFrame } from "../components/TableFrame";
+import { formatLastChange } from "../dates";
 
 export function ProjectPage({ me }: { me: Me }) {
   const navigate = useNavigate();
@@ -100,6 +101,8 @@ export function ProjectPage({ me }: { me: Me }) {
     );
   }
 
+  const environment = environments.find((env) => env.key === environmentKey);
+  const canEdit = me.role === "editor" || me.role === "admin";
   return (
     <section>
       <header className="oc-page-header">
@@ -112,17 +115,8 @@ export function ProjectPage({ me }: { me: Me }) {
           </Link>
           <div className="page-title-row">
             <h1>{project.name}</h1>
-            <EnvBadge
-              envKey={environmentKey}
-              name={
-                environments.find((env) => env.key === environmentKey)?.name
-              }
-            />
-            <SdkFreshness
-              environment={environments.find(
-                (env) => env.key === environmentKey,
-              )}
-            />
+            <EnvBadge envKey={environmentKey} name={environment?.name} />
+            <SdkFreshness environment={environment} />
           </div>
         </div>
         <div className="oc-page-header-actions">
@@ -152,7 +146,7 @@ export function ProjectPage({ me }: { me: Me }) {
               ))}
             </SelectContent>
           </Select>
-          {(me.role === "editor" || me.role === "admin") && (
+          {canEdit && (
             <Link
               className="oc-action oc-action-primary btn-link"
               to={`/projects/${projectKey}/${environmentKey}/flags/new`}
@@ -165,11 +159,8 @@ export function ProjectPage({ me }: { me: Me }) {
       <FlagTable
         projectKey={projectKey}
         environmentKey={environmentKey}
-        canEdit={me.role === "editor" || me.role === "admin"}
+        canEdit={canEdit}
         usageStats={usage.data?.stats ?? []}
-        detailPath={(flagKey) =>
-          `/projects/${projectKey}/${environmentKey}/flags/${flagKey}`
-        }
       />
       {activity.isSuccess && activity.data.entries.length > 0 && (
         <section className="detail-section">
@@ -220,9 +211,9 @@ function SdkFreshness({ environment }: { environment?: Environment }) {
       ? "just now"
       : age < 3_600_000
         ? `${Math.round(age / 60_000)}m ago`
-        : age < 86_400_000
+        : age < DAY_MS
           ? `${Math.round(age / 3_600_000)}h ago`
-          : `${Math.round(age / 86_400_000)}d ago`;
+          : `${Math.round(age / DAY_MS)}d ago`;
   return (
     <span
       className={`oc-badge oc-badge-${tone}`}
@@ -238,13 +229,11 @@ function FlagTable({
   environmentKey,
   canEdit,
   usageStats,
-  detailPath,
 }: {
   projectKey: string;
   environmentKey: string;
   canEdit: boolean;
   usageStats: EvalStatRow[];
-  detailPath: (flagKey: string) => string;
 }) {
   const [showArchived, setShowArchived] = useState(false);
   const flags = useQuery({
@@ -261,12 +250,8 @@ function FlagTable({
   if (flags.isError) {
     return <p role="alert">Failed to load flags.</p>;
   }
-  const activeFlags = (flags.data?.flags ?? []).filter(
-    (flag) => !flag.archived,
-  );
-  const archivedFlags = (flags.data?.flags ?? []).filter(
-    (flag) => flag.archived,
-  );
+  const activeFlags = flags.data.flags.filter((flag) => !flag.archived);
+  const archivedFlags = flags.data.flags.filter((flag) => flag.archived);
   if (flags.data.flags.length === 0) {
     return canEdit ? (
       <EmptyState
@@ -291,6 +276,16 @@ function FlagTable({
     );
   }
 
+  // An evaluation serves the whole environment. Every row uses the same counts.
+  const counts = usageSeries(
+    usageStats,
+    14,
+    (row) =>
+      row.projectKey === projectKey && row.environmentKey === environmentKey,
+  );
+  const visibleFlags = showArchived
+    ? [...activeFlags, ...archivedFlags]
+    : activeFlags;
   return (
     <TableFrame className="oc-table-wrap-flags">
       <table className="oc-table">
@@ -304,19 +299,16 @@ function FlagTable({
           </tr>
         </thead>
         <tbody>
-          {[...activeFlags, ...(showArchived ? archivedFlags : [])].map(
-            (flag) => (
-              <FlagRow
-                key={flag.id}
-                flag={flag}
-                projectKey={projectKey}
-                environmentKey={environmentKey}
-                canEdit={canEdit}
-                usageStats={usageStats}
-                detailPath={detailPath(flag.key)}
-              />
-            ),
-          )}
+          {visibleFlags.map((flag) => (
+            <FlagRow
+              key={flag.id}
+              flag={flag}
+              projectKey={projectKey}
+              environmentKey={environmentKey}
+              canEdit={canEdit}
+              counts={counts}
+            />
+          ))}
         </tbody>
       </table>
       {archivedFlags.length > 0 && (
@@ -345,19 +337,9 @@ function staleDays(flag: FlagListEntry): number | null {
     return null;
   }
   const days = Math.floor(
-    (Date.now() - new Date(flag.lastChangedAt).getTime()) / 86_400_000,
+    (Date.now() - new Date(flag.lastChangedAt).getTime()) / DAY_MS,
   );
   return days >= STALE_AFTER_DAYS ? days : null;
-}
-
-function formatFlagChange(iso: string | null | undefined): string {
-  if (!iso) return "\u2014";
-  return new Date(iso).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
 }
 
 function FlagRow({
@@ -365,16 +347,15 @@ function FlagRow({
   projectKey,
   environmentKey,
   canEdit,
-  usageStats,
-  detailPath,
+  counts,
 }: {
   flag: FlagListEntry;
   projectKey: string;
   environmentKey: string;
   canEdit: boolean;
-  usageStats: EvalStatRow[];
-  detailPath: string;
+  counts: number[];
 }) {
+  const detailPath = `/projects/${projectKey}/${environmentKey}/flags/${flag.key}`;
   const queryClient = useQueryClient();
   const isProduction = isProductionEnv(environmentKey);
   // Pending toggle direction while the production guardrail is open.
@@ -428,6 +409,7 @@ function FlagRow({
     toggle.mutate({ next });
   }
 
+  const daysStale = staleDays(flag);
   const stateWord = (
     <span className={`state-word ${flag.enabled ? "is-on" : ""}`}>
       {flag.enabled ? "On" : "Off"}
@@ -439,10 +421,10 @@ function FlagRow({
         <Link className="table-link flag-name row-stretch" to={detailPath}>
           {flag.name}
         </Link>
-        {staleDays(flag) !== null && (
+        {daysStale !== null && (
           <span
             className="oc-badge oc-badge-warning stale-badge"
-            data-tip={`Temporary flag unchanged for ${staleDays(flag)} days — remove it from code, archive it, or mark it permanent`}
+            data-tip={`Temporary flag unchanged for ${daysStale} days — remove it from code, archive it, or mark it permanent`}
           >
             Stale
           </span>
@@ -462,21 +444,13 @@ function FlagRow({
       </td>
       <td className="td-last-change muted">
         <Sparkline
-          // Every eval request serves the whole flag set, so a flag's
-          // serve count is its environment's request count.
-          counts={usageSeries(
-            usageStats,
-            14,
-            (row) =>
-              row.projectKey === projectKey &&
-              row.environmentKey === environmentKey,
-          )}
+          counts={counts}
           width={90}
           height={16}
           className="cell-spark"
           label={`Requests serving ${flag.key}, last 14 days`}
         />
-        {formatFlagChange(flag.lastChangedAt)}
+        {flag.lastChangedAt ? formatLastChange(flag.lastChangedAt) : "—"}
       </td>
       <td className="td-state">
         {flag.archived ? (

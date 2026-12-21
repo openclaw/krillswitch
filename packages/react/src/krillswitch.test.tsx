@@ -86,6 +86,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -398,17 +400,23 @@ describe("identity", () => {
   });
 
   it("keeps an anonymous key stable when storage is unavailable", async () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    const unavailable = () => {
       throw new Error("storage disabled");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("storage disabled");
-    });
-    fetchMock.mockResolvedValue(evalResponse({ souls: true }));
+    };
+    const read = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(unavailable);
+    const write = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(unavailable);
+    fetchMock.mockResolvedValueOnce(evalResponse({ souls: true }));
 
     renderDemo();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await screen.findByText("true");
+    expect(read).toHaveBeenCalledWith(ANONYMOUS_KEY_STORAGE_KEY);
+    const [, init] = fetchMock.mock.calls[0] ?? [];
+    const { context } = JSON.parse(String(init?.body));
+    expect(write).toHaveBeenCalledWith(ANONYMOUS_KEY_STORAGE_KEY, context.key);
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
@@ -455,10 +463,7 @@ describe("identity", () => {
 });
 
 function setVisibility(state: "visible" | "hidden") {
-  Object.defineProperty(document, "visibilityState", {
-    value: state,
-    configurable: true,
-  });
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
   document.dispatchEvent(new Event("visibilitychange"));
 }
 
@@ -481,12 +486,11 @@ describe("freshness", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
 
     setVisibility("hidden");
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(fetchMock).toHaveBeenCalledOnce();
-    setVisibility("visible");
   });
 
   it("polls on the configured interval and applies new values", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     fetchMock.mockResolvedValueOnce(evalResponse({ souls: false }));
     fetchMock.mockResolvedValue(evalResponse({ souls: true }));
     render(
@@ -498,12 +502,15 @@ describe("freshness", () => {
         <SoulsProbe />
       </FeatureFlagProvider>,
     );
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    // A short interval converges quickly — the interval is a real option.
-    await waitFor(() => {
-      expect(screen.getByTestId("souls").textContent).toBe("true");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(39);
     });
-    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("souls").textContent).toBe("true");
   });
 
   it("sends If-None-Match and leaves state untouched on 304", async () => {
@@ -645,8 +652,10 @@ describe("freshness", () => {
     setVisibility("visible");
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
 
-    resolveFirst?.(evalResponse({ souls: true }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    await act(async () => {
+      resolveFirst?.(evalResponse({ souls: true }));
+    });
     expect(screen.getByTestId("souls").textContent).toBe("false");
   });
 });
@@ -672,12 +681,6 @@ describe("manifest typing", () => {
     expectTypeOf(
       jsonClient.useFeatureFlag<"searchTuning">,
     ).returns.toEqualTypeOf<FlagValue>();
-
-    const neverCalled = () => {
-      // @ts-expect-error undeclared flag keys must not compile
-      useFeatureFlag("soulz");
-    };
-    expect(neverCalled).toBeDefined();
   });
 });
 

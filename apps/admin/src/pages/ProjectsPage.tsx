@@ -14,16 +14,19 @@ import { Pagination } from "../components/Pagination";
 import { TableSkeleton } from "../components/Skeleton";
 import { DAY_MS, Sparkline, usageSeries } from "../components/Sparkline";
 import { TableFrame } from "../components/TableFrame";
+import { formatLastChange } from "../dates";
 
 const PAGE_SIZE = 10;
 
-// Usage chart: eval requests per day across every environment, drawn as a
-// step line like the carapace.design/maintainer report datelines.
 const USAGE_DAYS = 30;
 
-function UsageChart({ stats }: { stats: EvalStatRow[] }) {
-  const counts = usageSeries(stats, USAGE_DAYS);
-  const totalRequests = counts.reduce((sum, count) => sum + count, 0);
+function UsageChart({
+  counts,
+  totalRequests,
+}: {
+  counts: number[];
+  totalRequests: number;
+}) {
   const startLabel = new Date(
     Date.now() - (USAGE_DAYS - 1) * DAY_MS,
   ).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -70,16 +73,6 @@ function UsageDelta({ counts }: { counts: number[] }) {
   );
 }
 
-function formatLastChange(epochMs: number | null): string {
-  if (epochMs === null) return "No changes yet";
-  return new Date(epochMs).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
 export function ProjectsPage({ me }: { me: Me }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -92,6 +85,9 @@ export function ProjectsPage({ me }: { me: Me }) {
   // Per-day eval request counts feed the usage chart and row sparklines.
   const usage = useQuery({ queryKey: ["eval-stats"], queryFn: api.evalStats });
 
+  const stats = usage.data?.stats ?? [];
+  const counts = usageSeries(stats, USAGE_DAYS);
+  const totalRequests = counts.reduce((sum, count) => sum + count, 0);
   const isAdmin = me.role === "admin";
   const rows = projects.data?.projects ?? [];
   const total = projects.data?.total ?? 0;
@@ -129,8 +125,8 @@ export function ProjectsPage({ me }: { me: Me }) {
         </div>
       </header>
 
-      {usage.isSuccess && usage.data.stats.length > 0 && (
-        <UsageChart stats={usage.data.stats} />
+      {usage.isSuccess && stats.length > 0 && (
+        <UsageChart counts={counts} totalRequests={totalRequests} />
       )}
 
       {projects.isSuccess && total > 0 && (
@@ -188,13 +184,9 @@ export function ProjectsPage({ me }: { me: Me }) {
               <PlugIcon />
             </span>
             <span className="oc-summary-metric-copy">
-              <strong>
-                {usageSeries(usage.data?.stats ?? [], 30)
-                  .reduce((sum, count) => sum + count, 0)
-                  .toLocaleString()}
-              </strong>
+              <strong>{totalRequests.toLocaleString()}</strong>
               <small>Requests · 30d</small>
-              <UsageDelta counts={usageSeries(usage.data?.stats ?? [], 14)} />
+              <UsageDelta counts={counts} />
             </span>
           </div>
         </div>
@@ -235,11 +227,7 @@ export function ProjectsPage({ me }: { me: Me }) {
 
       {projects.isSuccess && total > 0 && (
         <>
-          <ProjectsTable
-            projects={visible}
-            query={query}
-            usageStats={usage.data?.stats ?? []}
-          />
+          <ProjectsTable projects={visible} query={query} usageStats={stats} />
           <Pagination page={page} pageCount={pageCount} onPage={setPage} />
         </>
       )}
@@ -313,7 +301,9 @@ function ProjectsTable({
                 />
               </td>
               <td className="cell-muted">
-                {formatLastChange(project.lastChangeAt)}
+                {project.lastChangeAt === null
+                  ? "No changes yet"
+                  : formatLastChange(project.lastChangeAt)}
               </td>
             </tr>
           ))}

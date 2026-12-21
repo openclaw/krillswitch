@@ -10,7 +10,7 @@ import {
   resolveEvalEnvironment,
 } from "./db/flagStore";
 
-export interface EnvironmentConfig {
+interface EnvironmentConfig {
   environmentId: string;
   /** Change-log entries are project-keyed; the SSE stream versions by it. */
   projectKey: string;

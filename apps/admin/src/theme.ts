@@ -4,9 +4,9 @@
    mounts; this module keeps it in sync afterwards. */
 
 export type ThemeMode = "system" | "light" | "dark";
-export type ResolvedTheme = "light" | "dark";
+type ResolvedTheme = "light" | "dark";
 
-export const THEME_STORAGE_KEY = "krillswitch-theme";
+const THEME_STORAGE_KEY = "krillswitch-theme";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
@@ -22,7 +22,7 @@ export function readMode(): ThemeMode {
   return "system";
 }
 
-export function resolveMode(mode: ThemeMode): ResolvedTheme {
+function resolveMode(mode: ThemeMode): ResolvedTheme {
   if (mode === "system") {
     return typeof matchMedia === "function" && matchMedia(DARK_QUERY).matches
       ? "dark"

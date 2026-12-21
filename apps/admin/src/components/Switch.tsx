@@ -1,9 +1,3 @@
-/** The one on/off switch used everywhere a flag's enabled state is set
- *  (the flags table and the flag-detail header). Renders as a real
- *  role="switch" button so it reads consistently and stays keyboard- and
- *  screen-reader-operable. Carapace styles the input itself (oc-switch), so
- *  there is no separate track element; the state word beside it carries the
- *  color, which is a KrillSwitch addition over the shared control. */
 export function Switch({
   checked,
   disabled,
