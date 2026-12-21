@@ -11,7 +11,7 @@ export type CredentialStore = {
   setToken(ref: TokenReference, token: string): Promise<void>;
 };
 
-export const KEYRING_SERVICE = "krillswitch";
+const KEYRING_SERVICE = "krillswitch";
 
 type KeyringModule = typeof import("@napi-rs/keyring");
 

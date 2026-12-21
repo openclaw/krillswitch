@@ -1,7 +1,6 @@
 import type { CliConfig } from "./config";
 
-/** Bound API calls so a silent base URL cannot hang the process. */
-export const CLI_FETCH_TIMEOUT_MS = 30_000;
+const CLI_FETCH_TIMEOUT_MS = 30_000;
 
 function validateTimeoutMs(value: number): number {
   if (!Number.isInteger(value) || value < 0 || value > 2_147_483_647) {
@@ -28,6 +27,16 @@ export class CliError extends Error {
     super(message);
     this.exitCode = exitCode;
   }
+}
+
+export function flagsBase({
+  project,
+  env,
+}: {
+  project: string;
+  env: string;
+}): string {
+  return `/admin/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/flags`;
 }
 
 type RequestOptions = {
