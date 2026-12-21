@@ -6,6 +6,8 @@ All notable changes to Krillswitch are documented in this file.
 
 ### Changed
 
+- Use Node.js 24.24.0 for release packaging, documentation, Worker builds, and native keyring checks. Update the SDK publisher to npm 11.21.3. The minimum supported Node.js version stays at 22.22.0.
+
 - Refresh the pinned GitHub Pages artifact uploader to 5.0.1. Thanks @dependabot.
 
 - Update dashboard React Router to 8.5.5 for navigation and fetcher fixes. Thanks @dependabot.
