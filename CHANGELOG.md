@@ -4,6 +4,10 @@ All notable changes to Krillswitch are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Point `pnpm bench` at the local Worker on port 8799 and report the measured 95th percentile instead of Autocannon’s p97.5.
+
 ### Changed
 
 - Use Node.js 24.24.0 for release packaging, documentation, Worker builds, and native keyring checks. Update the SDK publisher to npm 11.21.3. The minimum supported Node.js version stays at 22.22.0.
