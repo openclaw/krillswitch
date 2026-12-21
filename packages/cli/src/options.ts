@@ -14,11 +14,6 @@ export type ProjectEnvOptions = CommonOptions & {
   env: string;
 };
 
-export type FlagsToggleOptions = ProjectEnvOptions & {
-  on: boolean;
-  off: boolean;
-};
-
 export type FlagsCreateOptions = CommonOptions & {
   project: string;
   kind: string;

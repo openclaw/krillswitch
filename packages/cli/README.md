@@ -1,26 +1,17 @@
 # @openclaw/krillswitch-cli
 
-Manage krillswitch feature flags from the terminal. Built for humans and for
-coding agents: every command takes `--json` and exits nonzero on failure, so
-scripts and agents can act on results without scraping tables.
-
-## Install
-
-Until the go-live npm publish, build and run the package binary locally:
+Manage feature flags from the terminal. The CLI is private. Build it from the workspace root. On macOS or Linux, put
+`~/.local/bin` on your shell’s startup `PATH` and create the link once. The
+same link works after rebuilding and in new shells.
 
 ```sh
 pnpm --dir packages/cli build
-mkdir -p /tmp/krillswitch-cli-bin
-ln -sf "$PWD/packages/cli/dist/index.js" /tmp/krillswitch-cli-bin/krillswitch
-/tmp/krillswitch-cli-bin/krillswitch <command>
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/packages/cli/dist/index.js" "$HOME/.local/bin/krillswitch"
+krillswitch --help
 ```
 
-After publish:
-
-```sh
-npm install -g @openclaw/krillswitch-cli
-krillswitch <command>
-```
+You can also run `node packages/cli/dist/index.js --help` directly.
 
 ## Auth and base URL
 
@@ -125,12 +116,14 @@ onboard            [--base-url <url>] [--token <ksat_...>] [--skip-verify]
 config show
 config set         [--base-url <url>] [--token <ksat_...>]
 projects list
+refs               [dir] --project <key> --env <key>
 list               <project> <env>
 flags list         <project> <env>
 flags get <key>    --project <key> --env <key>
 flags toggle <key> --project <key> --env <key> --on|--off
 flags create <key> --project <key> --kind <boolean|string|number|json>
                    [--name <name>] [--variation <v> ...] [--enabled]
+                   [--default-index <n>] [--off-index <n>]
 flags targeting set <key> --project <key> --env <key> --targeting '<json>'
 eval               --project <key> --env <key> --key <contextKey> [--attr k=v ...]
 log tail           [--flag <key>] [--project <key>] [--limit <n>]
@@ -138,8 +131,12 @@ completion         <zsh|bash|fish>
 completion install <zsh|bash|fish>
 ```
 
-`--project`/`-p`, `--env`/`-e`, `--key`/`-k` have short aliases. Add `--json` to
-any command for machine-readable output.
+Use `-p` for `--project`, `-e` for `--env` and `-k` for `--key`. Management
+commands accept `--json` for machine-readable output. Variation indices start
+at zero. The default is the first variation and the off value is the last
+unless you specify the corresponding index.
+
+`refs` looks for flag keys in a source tree. The directory defaults to `.`.
 
 When a command needs a project or environment and you leave it out, an
 interactive terminal prompts from the live choices. Non-interactive runs print

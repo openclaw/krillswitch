@@ -2,13 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import {
-  type BaseContext,
-  Cli,
-  Command,
-  type CommandClass,
-  Option,
-} from "clipanion";
+import { Cli, Command, type CommandClass, Option } from "clipanion";
 import {
   resolveFixedChoice,
   resolveFlagChoice,
@@ -19,6 +13,7 @@ import { CliError, KrillswitchClient } from "./client";
 import { configSet, configShow } from "./commands/configCommand";
 import { evalContext } from "./commands/evalCommand";
 import {
+  FLAG_KINDS,
   flagsCreate,
   flagsGet,
   flagsList,
@@ -113,12 +108,18 @@ const FLAG_COMMAND_LINES = [
   "  krillswitch flags create <key> --kind <boolean|string|number|json>",
   "  krillswitch flags targeting set <key> --targeting '<json>'",
 ];
-const FLAG_KIND_CHOICES = [
-  { key: "boolean" },
-  { key: "string" },
-  { key: "number" },
-  { key: "json" },
-];
+const USAGE = {
+  list: "krillswitch list <project> <env>",
+  flagsList: "krillswitch flags list <project> <env>",
+  get: "krillswitch flags get <key> -p <project> -e <env>",
+  toggle: "krillswitch flags toggle <key> -p <project> -e <env> --on|--off",
+  create:
+    "krillswitch flags create <key> -p <project> --kind <boolean|string|number|json>",
+  targeting:
+    "krillswitch flags targeting set <key> -p <project> -e <env> --targeting '<json>'",
+  eval: "krillswitch eval -p <project> -e <env> -k <contextKey>",
+};
+const FLAG_KIND_CHOICES = FLAG_KINDS.map((key) => ({ key }));
 const TOGGLE_STATE_CHOICES = [{ key: "on" }, { key: "off" }];
 const COMPLETION_SHELLS = ["zsh", "bash", "fish"];
 const COMPLETION_BLOCK_START = "# >>> krillswitch completion >>>";
@@ -157,47 +158,27 @@ abstract class KrillswitchCommand extends Command {
     });
   }
 
-  protected async runWithOptions<T>(
-    buildOptions: () => T,
-    action: (client: KrillswitchClient, options: T) => Promise<void>,
-  ): Promise<number> {
-    return this.runGuarded(async () => {
-      const options = buildOptions();
-      await action(await this.client(), options);
-    });
-  }
-
   protected async runGuarded(action: () => Promise<void>): Promise<number> {
     try {
       await action();
       return 0;
     } catch (error: unknown) {
-      if (error instanceof CliUsageError) {
-        printTextBlock(error.title, error.message.split("\n"), {
+      const title =
+        error instanceof CliUsageError
+          ? error.title
+          : error instanceof CliError
+            ? "Request failed"
+            : "Unexpected error";
+      const message = error instanceof Error ? error.message : String(error);
+      printTextBlock(
+        title,
+        error instanceof CliUsageError ? message.split("\n") : [message],
+        {
           marker: "✕",
           output: this.context.stderr,
-        });
-        return 1;
-      }
-      if (error instanceof CliError) {
-        printTextBlock("Request failed", [error.message], {
-          marker: "✕",
-          output: this.context.stderr,
-        });
-        return error.exitCode;
-      }
-      if (error instanceof Error) {
-        printTextBlock("Unexpected error", [error.message], {
-          marker: "✕",
-          output: this.context.stderr,
-        });
-        return 1;
-      }
-      printTextBlock("Unexpected error", [String(error)], {
-        marker: "✕",
-        output: this.context.stderr,
-      });
-      return 1;
+        },
+      );
+      return error instanceof CliError ? error.exitCode : 1;
     }
   }
 }
@@ -210,30 +191,6 @@ abstract class ProjectEnvCommand extends KrillswitchCommand {
     description: "Environment key",
   });
 
-  protected async resolveProjectEnvOptions(
-    client: KrillswitchClient,
-    commandName: string,
-    syntax: string,
-    project = this.project,
-    env = this.env,
-  ): Promise<ProjectEnvOptions> {
-    const required = await resolveProjectEnvChoice(client, {
-      commandName,
-      syntax,
-      project,
-      env,
-      json: this.json,
-      io: {
-        stdin: this.context.stdin,
-        stdout: this.context.stdout,
-      },
-    });
-    return {
-      ...this.commonOptions(),
-      ...required,
-    };
-  }
-
   protected async runWithProjectEnv(
     commandName: string,
     syntax: string,
@@ -244,17 +201,48 @@ abstract class ProjectEnvCommand extends KrillswitchCommand {
     project = this.project,
     env = this.env,
   ): Promise<number> {
-    return this.runGuarded(async () => {
-      const client = await this.client();
-      const options = await this.resolveProjectEnvOptions(
-        client,
+    return this.runWithClient(async (client) => {
+      const required = await resolveProjectEnvChoice(client, {
         commandName,
         syntax,
         project,
         env,
-      );
-      await action(client, options);
+        json: this.json,
+        io: this.context,
+      });
+      await action(client, { ...this.commonOptions(), ...required });
     });
+  }
+}
+
+abstract class FlagCommand extends ProjectEnvCommand {
+  flagKey = Option.String({ name: "key", required: false });
+
+  protected runWithFlag(
+    commandName: string,
+    syntax: string,
+    action: (
+      client: KrillswitchClient,
+      options: ProjectEnvOptions,
+      key: string,
+    ) => Promise<void>,
+  ): Promise<number> {
+    return this.runWithProjectEnv(
+      commandName,
+      syntax,
+      async (client, options) => {
+        const key = await resolveFlagChoice(client, {
+          commandName,
+          syntax,
+          project: options.project,
+          env: options.env,
+          flagKey: this.flagKey,
+          json: this.json,
+          io: this.context,
+        });
+        await action(client, options, key);
+      },
+    );
   }
 }
 
@@ -455,13 +443,10 @@ class FlagsListCommand extends ProjectEnvCommand {
   async execute(): Promise<number> {
     const rootAlias = this.path[0] === "list";
     const commandName = rootAlias ? "list" : "flags list";
-    const syntax = rootAlias
-      ? "krillswitch list <project> <env>"
-      : "krillswitch flags list <project> <env>";
     return this.runWithProjectEnv(
       commandName,
-      syntax,
-      (client, options) => flagsList(client, options),
+      rootAlias ? USAGE.list : USAGE.flagsList,
+      flagsList,
       this.project ?? this.projectArg,
       this.env ?? this.envArg,
     );
@@ -486,96 +471,47 @@ class RefsCommand extends ProjectEnvCommand {
   }
 }
 
-class FlagsGetCommand extends ProjectEnvCommand {
+class FlagsGetCommand extends FlagCommand {
   static paths = [["flags", "get"]];
-  static usage = Command.Usage({
-    description: "Show one flag",
-  });
+  static usage = Command.Usage({ description: "Show one flag" });
 
-  flagKey = Option.String({ name: "key", required: false });
-
-  async execute(): Promise<number> {
-    return this.runGuarded(async () => {
-      const client = await this.client();
-      const options = await this.resolveProjectEnvOptions(
-        client,
-        "flags get",
-        "krillswitch flags get <key> -p <project> -e <env>",
-      );
-      const flagKey = await resolveFlagChoice(client, {
-        commandName: "flags get",
-        syntax: "krillswitch flags get <key> -p <project> -e <env>",
-        project: options.project,
-        env: options.env,
-        flagKey: this.flagKey,
-        json: this.json,
-        io: {
-          stdin: this.context.stdin,
-          stdout: this.context.stdout,
-        },
-      });
-      await flagsGet(client, options, flagKey);
-    });
+  execute(): Promise<number> {
+    return this.runWithFlag("flags get", USAGE.get, flagsGet);
   }
 }
 
-class FlagsToggleCommand extends ProjectEnvCommand {
+class FlagsToggleCommand extends FlagCommand {
   static paths = [["flags", "toggle"]];
-  static usage = Command.Usage({
-    description: "Turn one flag on or off",
-  });
+  static usage = Command.Usage({ description: "Turn one flag on or off" });
+  on = Option.Boolean("--on", false, { description: "Enable the flag" });
+  off = Option.Boolean("--off", false, { description: "Disable the flag" });
 
-  flagKey = Option.String({ name: "key", required: false });
-  on = Option.Boolean("--on", false, {
-    description: "Enable the flag",
-  });
-  off = Option.Boolean("--off", false, {
-    description: "Disable the flag",
-  });
-
-  async execute(): Promise<number> {
-    return this.runGuarded(async () => {
-      const client = await this.client();
-      const options = await this.resolveProjectEnvOptions(
-        client,
-        "flags toggle",
-        "krillswitch flags toggle <key> -p <project> -e <env> --on|--off",
-      );
-      const flagKey = await resolveFlagChoice(client, {
-        commandName: "flags toggle",
-        syntax:
-          "krillswitch flags toggle <key> -p <project> -e <env> --on|--off",
-        project: options.project,
-        env: options.env,
-        flagKey: this.flagKey,
-        json: this.json,
-        io: {
-          stdin: this.context.stdin,
-          stdout: this.context.stdout,
-        },
-      });
-      const state = await resolveToggleState({
-        commandName: "flags toggle",
-        syntax:
-          "krillswitch flags toggle <key> -p <project> -e <env> --on|--off",
-        on: this.on,
-        off: this.off,
-        json: this.json,
-        io: {
-          stdin: this.context.stdin,
-          stdout: this.context.stdout,
-        },
-      });
-      await flagsToggle(
-        client,
-        {
-          ...options,
-          on: state === "on",
-          off: state === "off",
-        },
-        flagKey,
-      );
-    });
+  execute(): Promise<number> {
+    return this.runWithFlag(
+      "flags toggle",
+      USAGE.toggle,
+      async (client, options, key) => {
+        if (this.on && this.off) {
+          throw new CliUsageError(
+            `flags toggle needs exactly one of --on / --off\nUsage: ${USAGE.toggle}`,
+          );
+        }
+        let enabled = this.on;
+        if (!this.on && !this.off) {
+          const state = await resolveFixedChoice({
+            commandName: "flags toggle",
+            missingOption: "--on or --off",
+            syntax: USAGE.toggle,
+            label: "state",
+            choices: TOGGLE_STATE_CHOICES,
+            json: this.json,
+            io: this.context,
+          });
+          enabled = state === "on";
+        }
+        await flagsToggle(client, options, key, enabled);
+      },
+    );
   }
 }
 
@@ -610,49 +546,35 @@ class FlagsCreateCommand extends KrillswitchCommand {
 
   async execute(): Promise<number> {
     return this.runGuarded(async () => {
+      const commandName = "flags create";
+      const syntax = USAGE.create;
       const flagKey = requireOption(
         this.flagKey,
-        "flags create",
+        commandName,
         "<key>",
-        "krillswitch flags create <key> -p <project> --kind <boolean|string|number|json>",
+        syntax,
         "Flag keys are new. Pass the key you want to create, for example cli-banner.",
       );
       const client = await this.client();
+      const input = { commandName, syntax, json: this.json, io: this.context };
       const project = await resolveProjectChoice(client, {
-        commandName: "flags create",
-        syntax:
-          "krillswitch flags create <key> -p <project> --kind <boolean|string|number|json>",
+        ...input,
         project: this.project,
-        json: this.json,
-        io: {
-          stdin: this.context.stdin,
-          stdout: this.context.stdout,
-        },
       });
-      const required = {
-        project,
-        kind:
-          this.kind ??
-          (await resolveFixedChoice({
-            commandName: "flags create",
-            missingOption: "--kind",
-            syntax:
-              "krillswitch flags create <key> -p <project> --kind <boolean|string|number|json>",
-            label: "kind",
-            choices: FLAG_KIND_CHOICES,
-            json: this.json,
-            io: {
-              stdin: this.context.stdin,
-              stdout: this.context.stdout,
-            },
-          })),
-      };
+      const kind =
+        this.kind ??
+        (await resolveFixedChoice({
+          ...input,
+          missingOption: "--kind",
+          label: "kind",
+          choices: FLAG_KIND_CHOICES,
+        }));
       await flagsCreate(
         client,
         {
           ...this.commonOptions(),
-          project: required.project,
-          kind: required.kind,
+          project,
+          kind,
           name: this.name,
           variations: this.variations,
           defaultIndex: this.defaultIndex,
@@ -665,50 +587,29 @@ class FlagsCreateCommand extends KrillswitchCommand {
   }
 }
 
-class FlagsTargetingSetCommand extends ProjectEnvCommand {
+class FlagsTargetingSetCommand extends FlagCommand {
   static paths = [["flags", "targeting", "set"]];
   static usage = Command.Usage({
     description: "Replace a flag's targeting spec",
   });
+  targeting = Option.String("--targeting", { description: "Targeting JSON" });
 
-  flagKey = Option.String({ name: "key", required: false });
-  targeting = Option.String("--targeting", {
-    description: "Targeting JSON",
-  });
-
-  async execute(): Promise<number> {
-    return this.runGuarded(async () => {
-      const client = await this.client();
-      const projectEnvOptions = await this.resolveProjectEnvOptions(
-        client,
-        "flags targeting set",
-        "krillswitch flags targeting set <key> -p <project> -e <env> --targeting '<json>'",
-      );
-      const flagKey = await resolveFlagChoice(client, {
-        commandName: "flags targeting set",
-        syntax:
-          "krillswitch flags targeting set <key> -p <project> -e <env> --targeting '<json>'",
-        project: projectEnvOptions.project,
-        env: projectEnvOptions.env,
-        flagKey: this.flagKey,
-        json: this.json,
-        io: {
-          stdin: this.context.stdin,
-          stdout: this.context.stdout,
-        },
-      });
-      const options = {
-        ...projectEnvOptions,
-        targeting: requireOption(
+  execute(): Promise<number> {
+    const commandName = "flags targeting set";
+    return this.runWithFlag(
+      commandName,
+      USAGE.targeting,
+      (client, options, key) => {
+        const targeting = requireOption(
           this.targeting,
-          "flags targeting set",
+          commandName,
           "--targeting",
-          "krillswitch flags targeting set <key> -p <project> -e <env> --targeting '<json>'",
-          'Example: --targeting \'{"allowlist":[{"variationIndex":0,"contextKeys":["user_123"]}]}\'',
-        ),
-      };
-      await flagsTargetingSet(client, options, flagKey);
-    });
+          USAGE.targeting,
+          `Example: --targeting '{"allowlist":[{"variationIndex":0,"contextKeys":["user_123"]}]}'`,
+        );
+        return flagsTargetingSet(client, { ...options, targeting }, key);
+      },
+    );
   }
 }
 
@@ -728,7 +629,7 @@ class EvalCommand extends ProjectEnvCommand {
   async execute(): Promise<number> {
     return this.runWithProjectEnv(
       "eval",
-      "krillswitch eval -p <project> -e <env> -k <contextKey>",
+      USAGE.eval,
       (client, projectEnvOptions) =>
         evalContext(client, {
           ...projectEnvOptions,
@@ -736,7 +637,7 @@ class EvalCommand extends ProjectEnvCommand {
             this.key,
             "eval",
             "--key",
-            "krillswitch eval -p <project> -e <env> -k <contextKey>",
+            USAGE.eval,
             "Use the context key to evaluate, for example user_123.",
           ),
           attrs: this.attrs,
@@ -827,51 +728,13 @@ function requireOption(
   value: string | undefined,
   commandName: string,
   optionName: string,
-  syntax?: string,
-  hint?: string,
+  syntax: string,
+  hint: string,
 ): string {
   if (value) return value;
   throw new CliUsageError(
-    [
-      `${commandName} needs ${optionName}`,
-      ...(hint ? [hint] : []),
-      ...(syntax ? [`Usage: ${syntax}`] : []),
-    ].join("\n"),
+    [`${commandName} needs ${optionName}`, hint, `Usage: ${syntax}`].join("\n"),
   );
-}
-
-async function resolveToggleState(input: {
-  commandName: string;
-  syntax: string;
-  on: boolean;
-  off: boolean;
-  json: boolean;
-  io: {
-    stdin: BaseContext["stdin"];
-    stdout: BaseContext["stdout"];
-  };
-}): Promise<"on" | "off"> {
-  if (input.on !== input.off) {
-    return input.on ? "on" : "off";
-  }
-  if (input.on && input.off) {
-    throw new CliUsageError(
-      [
-        `${input.commandName} needs exactly one of --on / --off`,
-        `Usage: ${input.syntax}`,
-      ].join("\n"),
-    );
-  }
-  const state = await resolveFixedChoice({
-    commandName: input.commandName,
-    missingOption: "--on or --off",
-    syntax: input.syntax,
-    label: "state",
-    choices: TOGGLE_STATE_CHOICES,
-    json: input.json,
-    io: input.io,
-  });
-  return state === "on" ? "on" : "off";
 }
 
 function isCompletionShell(shell: string | undefined): shell is string {
@@ -929,24 +792,21 @@ function upsertCompletionBlock(current: string, block: string): string {
 }
 
 function completionInstallBlock(shell: string, binary: string): string {
-  const lines =
-    shell === "zsh"
-      ? zshCompletionScript(binary).trimEnd().split("\n")
-      : shell === "bash"
-        ? bashCompletionScript(binary).trimEnd().split("\n")
-        : fishCompletionScript(binary).trimEnd().split("\n");
-
-  return [COMPLETION_BLOCK_START, ...lines, COMPLETION_BLOCK_END].join("\n");
+  return [
+    COMPLETION_BLOCK_START,
+    completionScript(shell, binary).trimEnd(),
+    COMPLETION_BLOCK_END,
+  ].join("\n");
 }
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function completionScript(shell: string): string {
-  if (shell === "zsh") return zshCompletionScript(BINARY_NAME);
-  if (shell === "bash") return bashCompletionScript(BINARY_NAME);
-  return fishCompletionScript(BINARY_NAME);
+function completionScript(shell: string, binary = BINARY_NAME): string {
+  if (shell === "zsh") return zshCompletionScript(binary);
+  if (shell === "bash") return bashCompletionScript(binary);
+  return fishCompletionScript(binary);
 }
 
 function zshCompletionScript(binary: string): string {
@@ -1038,7 +898,7 @@ function completionFromSuggestion(
   return `${current}${first}`;
 }
 
-export function createCli(): Cli {
+function createCli(): Cli {
   return Cli.from(COMMANDS, {
     binaryName: BINARY_NAME,
     binaryLabel: BINARY_LABEL,
@@ -1046,17 +906,13 @@ export function createCli(): Cli {
   });
 }
 
-export async function runCli(
-  argv: string[],
-  context: Partial<BaseContext> = {},
-): Promise<number> {
+async function runCli(argv: string[]): Promise<number> {
   const cli = createCli();
   const runContext = {
     env: process.env,
     stdin: process.stdin,
     stdout: process.stdout,
     stderr: process.stderr,
-    ...context,
   };
   try {
     const command = cli.process(argv, runContext);
@@ -1072,8 +928,8 @@ export async function runCli(
 
 function syntaxErrorLines(argv: string[]): string[] {
   const command = argv.length > 0 ? ` ${argv.join(" ")}` : "";
-  const syntax = syntaxFor(argv);
-  if (!syntax) {
+  const [primary, ...alternates] = syntaxFor(argv);
+  if (!primary) {
     return [
       `Command not found: ${BINARY_NAME}${command}`,
       "",
@@ -1083,107 +939,41 @@ function syntaxErrorLines(argv: string[]): string[] {
   return [
     `Invalid command: ${BINARY_NAME}${command}`,
     "",
-    ...syntaxHelp(syntax),
-  ];
-}
-
-function syntaxHelp(syntax: {
-  primary: string;
-  alternates: string[];
-}): string[] {
-  return [
-    `Usage: ${syntax.primary}`,
-    ...syntax.alternates.map((alternate) => `       ${alternate}`),
+    `Usage: ${primary}`,
+    ...alternates.map((alternate) => `       ${alternate}`),
     "Run `krillswitch help` to see all commands.",
   ];
 }
 
-function syntaxFor(
-  argv: string[],
-): { primary: string; alternates: string[] } | undefined {
-  const [first, second, third] = argv;
-  if (first === "onboard") {
-    return {
-      primary: "krillswitch onboard [--base-url <url>] [--token <ksat_...>]",
-      alternates: [],
-    };
-  }
+function syntaxFor([first, second, third]: string[]): string[] {
+  if (first === "onboard")
+    return ["krillswitch onboard [--base-url <url>] [--token <ksat_...>]"];
   if (first === "completion") {
-    if (second === "install") {
-      return {
-        primary: "krillswitch completion install <zsh|bash|fish>",
-        alternates: [],
-      };
-    }
-    return {
-      primary: "krillswitch completion <zsh|bash|fish>",
-      alternates: [],
-    };
+    return [
+      second === "install"
+        ? "krillswitch completion install <zsh|bash|fish>"
+        : "krillswitch completion <zsh|bash|fish>",
+    ];
   }
-  if (first === "config" && second === "show") {
-    return { primary: "krillswitch config show", alternates: [] };
+  if (first === "config" && second === "show")
+    return ["krillswitch config show"];
+  if (first === "config" && second === "set")
+    return ["krillswitch config set [--base-url <url>] [--token <ksat_...>]"];
+  if (first === "projects" && second === "list")
+    return ["krillswitch projects list"];
+  if (first === "list") return [USAGE.list, USAGE.flagsList];
+  if (first === "flags") {
+    if (second === "list")
+      return [USAGE.flagsList, "krillswitch flags list -p <project> -e <env>"];
+    if (second === "get") return [USAGE.get];
+    if (second === "toggle") return [USAGE.toggle];
+    if (second === "create") return [USAGE.create];
+    if (second === "targeting" && third === "set") return [USAGE.targeting];
   }
-  if (first === "config" && second === "set") {
-    return {
-      primary: "krillswitch config set [--base-url <url>] [--token <ksat_...>]",
-      alternates: [],
-    };
-  }
-  if (first === "projects" && second === "list") {
-    return { primary: "krillswitch projects list", alternates: [] };
-  }
-  if (first === "list") {
-    return {
-      primary: "krillswitch list <project> <env>",
-      alternates: ["krillswitch flags list <project> <env>"],
-    };
-  }
-  if (first === "flags" && second === "list") {
-    return {
-      primary: "krillswitch flags list <project> <env>",
-      alternates: ["krillswitch flags list -p <project> -e <env>"],
-    };
-  }
-  if (first === "flags" && second === "get") {
-    return {
-      primary: "krillswitch flags get <key> -p <project> -e <env>",
-      alternates: [],
-    };
-  }
-  if (first === "flags" && second === "toggle") {
-    return {
-      primary:
-        "krillswitch flags toggle <key> -p <project> -e <env> --on|--off",
-      alternates: [],
-    };
-  }
-  if (first === "flags" && second === "create") {
-    return {
-      primary:
-        "krillswitch flags create <key> -p <project> --kind <boolean|string|number|json>",
-      alternates: [],
-    };
-  }
-  if (first === "flags" && second === "targeting" && third === "set") {
-    return {
-      primary:
-        "krillswitch flags targeting set <key> -p <project> -e <env> --targeting '<json>'",
-      alternates: [],
-    };
-  }
-  if (first === "eval") {
-    return {
-      primary: "krillswitch eval -p <project> -e <env> -k <contextKey>",
-      alternates: [],
-    };
-  }
-  if (first === "log" && second === "tail") {
-    return {
-      primary: "krillswitch log tail [--flag <key>] [--project <key>]",
-      alternates: [],
-    };
-  }
-  return undefined;
+  if (first === "eval") return [USAGE.eval];
+  if (first === "log" && second === "tail")
+    return ["krillswitch log tail [--flag <key>] [--project <key>]"];
+  return [];
 }
 
 process.exitCode = await runCli(process.argv.slice(2));
