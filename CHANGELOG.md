@@ -4,6 +4,10 @@ All notable changes to Krillswitch are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Use pnpm 12.30.1 and workerd 1.20261217.1 for local development. Run native pnpm directly when packing SDKs, align CI with Node.js 24.24.0 and use npm 12.2.3 only in the SDK publisher. The Node.js minimum stays at 22.22.0.
+
 ## [v0.6.5] - 2026-12-21
 
 **Highlights:** Hosted dashboard examples now use the public evaluation host, both change-log filters clear together, and benchmarks report the measured p95.

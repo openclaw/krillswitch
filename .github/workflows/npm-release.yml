@@ -134,7 +134,7 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          npm install --global npm@11.21.3
+          npm install --global npm@12.2.3
           env -u NPM_TOKEN -u NODE_AUTH_TOKEN node scripts/sdk-release.mjs publish release-artifacts
 
   release:

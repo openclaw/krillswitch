@@ -18,6 +18,10 @@ description: Workspace layout, commands, tests, generated files, and contributio
 
 ## Commands
 
+Use Corepack with the pinned pnpm 12 version. The first document in
+`pnpm-lock.yaml` pins the package manager and its platform binaries.
+Run `corepack pnpm install --frozen-lockfile` to verify both lockfile documents.
+
 ```sh
 pnpm test
 node --test bench/run.test.mjs
