@@ -9,9 +9,11 @@ pnpm --dir packages/cli build
 mkdir -p "$HOME/.local/bin"
 ln -s "$PWD/packages/cli/dist/index.js" "$HOME/.local/bin/krillswitch"
 krillswitch --help
+krillswitch --version
 ```
 
 You can also run `node packages/cli/dist/index.js --help` directly.
+`--version` (or `-v`) prints the application version embedded at build time.
 
 ## Auth and base URL
 
@@ -27,6 +29,10 @@ krillswitch onboard \
 `onboard` writes non-secret settings to `~/.krillswitch.json` and stores the
 access token in OS secure storage (macOS Keychain, Windows Credential Manager,
 or the Linux keyring).
+
+With `onboard --json`, stdout contains only the JSON result on success and
+stays empty on failure. Interactive prompts go to stderr. When piping input,
+provide each missing value on its own line, URL first and then token.
 
 To inspect or change the stored CLI config later:
 
