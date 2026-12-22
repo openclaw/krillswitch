@@ -92,7 +92,7 @@ stay comparable. Keep load modest against deployed targets.
 ## Commands
 
 ```sh
-pnpm test       # script, SDK, CLI and Worker tests
+pnpm test       # script, benchmark, dashboard, SDK, CLI and Worker tests
 pnpm typecheck  # tsc across workspaces (generates worker types first)
 pnpm lint       # biome check
 pnpm lint:fix   # biome check --write

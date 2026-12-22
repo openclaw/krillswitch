@@ -24,8 +24,6 @@ Run `corepack pnpm install --frozen-lockfile` to verify both lockfile documents.
 
 ```sh
 pnpm test
-node --test bench/run.test.mjs
-pnpm --dir apps/admin exec vitest run
 pnpm typecheck
 pnpm lint
 pnpm lint:fix
@@ -35,6 +33,8 @@ pnpm --dir apps/admin build
 pnpm --dir apps/demo build
 pnpm --dir packages/cli build
 ```
+
+`pnpm test` includes the dashboard and benchmark regression suites. Run them individually with `pnpm --dir apps/admin test` and `node --test bench/run.test.mjs`. Benchmark tests use synthetic responses and require no running Worker.
 
 API tests use Wrangler's local Workers pool and apply the real D1 migrations. Core and React tests run in Vitest. The SDK package check builds and packs both publishable packages, validates their tarball metadata and contents, and loads every package entry point from the packed artifacts.
 
