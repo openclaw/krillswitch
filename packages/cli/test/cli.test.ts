@@ -199,6 +199,13 @@ function flagDetailResponse(): object {
 }
 
 describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
+  it("keeps stdout empty when JSON onboarding has no input", () => {
+    const result = runSource(["onboard", "--json"]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("onboard needs an access token");
+    expect(result.stdout).toBe("");
+  });
+
   it("prints help successfully without requiring auth", () => {
     const result = runSource(["--help"]);
 
@@ -1011,6 +1018,19 @@ describe("entrypoint", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
       "manage feature flags from the terminal",
     );
     expect(directResult.stderr).toBe("");
+
+    const { version } = JSON.parse(
+      readFileSync(new URL("../../../package.json", import.meta.url), "utf8"),
+    );
+    for (const flag of ["--version", "-v"]) {
+      const result = spawnSync(shimPath, [flag], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe(`${version}\n`);
+      expect(result.stderr).toBe("");
+    }
   });
 });
 
@@ -1417,6 +1437,40 @@ describe("config commands", () => {
 });
 
 describe("onboard", () => {
+  it.each(["pipe", "tty"])(
+    "keeps %s prompts out of JSON output",
+    async (mode) => {
+      const configPath = join(testDirectory(), "config.json");
+      const stdin = mode === "tty" ? ttyPassThrough() : new PassThrough();
+      const stdout = captureTtyWritable();
+      const stderr = captureTtyWritable();
+      const store = { getToken: vi.fn(), setToken: vi.fn() };
+
+      const run = onboard(
+        {
+          baseUrl: "https://krill.example",
+          token: undefined,
+          json: true,
+          skipVerify: true,
+        },
+        { KRILLSWITCH_CONFIG: configPath },
+        store,
+        { stdin, stdout: stdout.stream, stderr: stderr.stream },
+      );
+      stdin.end("ksat_prompted\r\n");
+      await run;
+
+      expect(JSON.parse(stdout.text())).toMatchObject({
+        configPath,
+        baseUrl: "https://krill.example",
+      });
+      expect(stdout.text() + stderr.text()).not.toContain("ksat_prompted");
+      expect(store.setToken).toHaveBeenCalledOnce();
+      if (mode === "tty") expect(stderr.text()).toContain("Access token:");
+      else expect(stderr.text()).toBe("");
+    },
+  );
+
   it("stores the token in secure storage and keeps it out of the config file", async () => {
     const dir = testDirectory();
     const configPath = join(dir, "config.json");
