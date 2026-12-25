@@ -4,6 +4,10 @@ All notable changes to Krillswitch are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Update dashboard select and dialog controls, query caching, Better Auth, and Hono. Keep the Better Auth schema generator on the runtime version. Thanks @dependabot.
+
 ## [v0.7.0] - 2026-12-22
 
 **Highlights:** Scripts can now parse `krillswitch onboard --json` output without filtering out prompts. Run `krillswitch --version` to check the application version built into the CLI.
