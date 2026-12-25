@@ -33,7 +33,7 @@ const packageDefinitions = [
 ];
 
 function runPnpm(args) {
-  const result = spawnSync(process.execPath, [pnpmExecPath, ...args], {
+  const result = spawnSync(pnpmExecPath, args, {
     cwd: root,
     encoding: "utf8",
   });

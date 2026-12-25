@@ -15,6 +15,7 @@ import { printJson, printKeyValues, wantsJson } from "../output";
 type OnboardIo = {
   stdin: Readable;
   stdout: Writable;
+  stderr?: Writable;
 };
 
 type RawModeInput = Readable & {
@@ -78,7 +79,7 @@ export async function onboard(
   writeConfigFile(configPath, { baseUrl, tokenRef });
 
   if (wantsJson(options)) {
-    printJson({ configPath, baseUrl, tokenRef });
+    printJson({ configPath, baseUrl, tokenRef }, io.stdout);
     return;
   }
   printKeyValues(
@@ -106,23 +107,25 @@ async function promptOnboardOptions(
     let answerIndex = 0;
     let baseUrl = options.baseUrl;
     if (!baseUrl) {
-      io.stdout.write(`Krillswitch URL (${defaultBaseUrl}): `);
+      if (!wantsJson(options))
+        io.stdout.write(`Krillswitch URL (${defaultBaseUrl}): `);
       baseUrl = answerOrDefault(answers[answerIndex], defaultBaseUrl);
       answerIndex += 1;
     }
     let token = options.token;
     if (!token) {
-      io.stdout.write("Access token: ");
+      if (!wantsJson(options)) io.stdout.write("Access token: ");
       token = answers[answerIndex]?.trim() ?? "";
     }
     return { baseUrl, token };
   }
 
+  const output = wantsJson(options) ? (io.stderr ?? process.stderr) : io.stdout;
   return {
     baseUrl:
       options.baseUrl ??
-      (await promptText(io, "Krillswitch URL", defaultBaseUrl)),
-    token: options.token ?? (await promptSecret(io.stdin, io.stdout)),
+      (await promptText(io.stdin, output, "Krillswitch URL", defaultBaseUrl)),
+    token: options.token ?? (await promptSecret(io.stdin, output)),
   };
 }
 
@@ -143,11 +146,12 @@ function answerOrDefault(
 }
 
 async function promptText(
-  io: OnboardIo,
+  input: Readable,
+  output: Writable,
   label: string,
   defaultValue: string,
 ): Promise<string> {
-  const rl = createInterface({ input: io.stdin, output: io.stdout });
+  const rl = createInterface({ input, output });
   try {
     return answerOrDefault(
       await rl.question(`${label} (${defaultValue}): `),

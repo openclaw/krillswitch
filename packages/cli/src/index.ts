@@ -2,7 +2,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { Cli, Command, type CommandClass, Option } from "clipanion";
+import { Builtins, Cli, Command, type CommandClass, Option } from "clipanion";
+import application from "../../../package.json" with { type: "json" };
 import {
   resolveFixedChoice,
   resolveFlagChoice,
@@ -77,6 +78,8 @@ const HELP_LINES = [
   "      Install shell completion into the local shell config.",
   "",
   "Common options",
+  "  --version, -v",
+  "      Print the Krillswitch application version.",
   "  --json",
   "      Print machine-readable JSON.",
   "  --token <ksat_...>",
@@ -693,10 +696,7 @@ class OnboardCommand extends KrillswitchCommand {
         },
         this.context.env,
         undefined,
-        {
-          stdin: this.context.stdin,
-          stdout: this.context.stdout,
-        },
+        this.context,
       ),
     );
   }
@@ -704,6 +704,7 @@ class OnboardCommand extends KrillswitchCommand {
 
 const COMMANDS: CommandClass[] = [
   HelpCommand,
+  Builtins.VersionCommand,
   CompletionCommand,
   CompletionInstallCommand,
   InternalCompleteCommand,
@@ -902,6 +903,7 @@ function createCli(): Cli {
   return Cli.from(COMMANDS, {
     binaryName: BINARY_NAME,
     binaryLabel: BINARY_LABEL,
+    binaryVersion: application.version,
     enableColors: false,
   });
 }

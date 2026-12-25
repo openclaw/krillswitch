@@ -4,6 +4,24 @@ All notable changes to Krillswitch are documented in this file.
 
 ## [Unreleased]
 
+## [v0.7.0] - 2026-12-22
+
+**Highlights:** Scripts can now parse `krillswitch onboard --json` output without filtering out prompts. Run `krillswitch --version` to check the application version built into the CLI.
+
+### Fixed
+
+- Keep prompts out of `krillswitch onboard --json` output so scripts can parse the result and receive empty stdout on failure.
+
+### Added
+
+- Run `krillswitch --version` or `krillswitch -v` to see which application version the CLI was built from.
+
+### Changed
+
+- Run dashboard and benchmark tests in `pnpm test`, typecheck dashboard tests, and update TypeScript to 7.1.2, Vite to 8.4.4 and React types to 19.3.4. Thanks @dependabot (#258).
+
+- Use pnpm 12.30.1 and workerd 1.20261217.1 for local development. Run native pnpm directly when packing SDKs, align CI with Node.js 24.24.0 and use npm 12.2.3 only in the SDK publisher. The Node.js minimum stays at 22.22.0.
+
 ## [v0.6.5] - 2026-12-21
 
 **Highlights:** Hosted dashboard examples now use the public evaluation host, both change-log filters clear together, and benchmarks report the measured p95.
@@ -252,7 +270,8 @@ Cloudflare Workers resolve the destination again when connecting. DNS preflight 
 
 - Standardize local development, CI, and deployment commands on pnpm.
 
-[Unreleased]: https://github.com/openclaw/krillswitch/compare/v0.6.5...HEAD
+[Unreleased]: https://github.com/openclaw/krillswitch/compare/v0.7.0...HEAD
+[v0.7.0]: https://github.com/openclaw/krillswitch/compare/v0.6.5...v0.7.0
 [v0.6.5]: https://github.com/openclaw/krillswitch/compare/v0.6.4...v0.6.5
 [v0.6.4]: https://github.com/openclaw/krillswitch/compare/v0.6.3...v0.6.4
 [v0.6.3]: https://github.com/openclaw/krillswitch/compare/v0.6.2...v0.6.3
