@@ -48,8 +48,12 @@ generated output by hand, or commit `.dev.vars` files.
 - Report the exact validation performed.
 - Resolve addressed review conversations before requesting another review.
 
-Follow [the shared skill setup](.agents/skills/autoreview/SKILL.md) once.
-For non-trivial changes, run the shared autoreview helper:
+## Independent review
+
+Non-trivial changes need a P0–P3 review before handoff. Reuse a completed
+ClawSweeper review only if it covers the entire final diff through P3.
+Otherwise, including for unpushed changes, use the [local setup](.agents/skills/autoreview/SKILL.md)
+without waiting for a hosted review.
 
 ```bash
 python3 "$HOME/.agents/skills/autoreview/scripts/autoreview" --max-priority P3
