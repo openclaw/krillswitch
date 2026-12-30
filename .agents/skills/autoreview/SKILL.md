@@ -10,9 +10,11 @@ Read the complete installed `~/.agents/skills/autoreview/SKILL.md` and the refer
 it requires before reviewing. If installed at another operator-selected location,
 use that installation. This repository entrypoint contains no review implementation.
 
-If the skill is missing, reuse or clone `https://github.com/openclaw/agent-skills`
-and run `python3 scripts/install-skills autoreview` from that checkout. On Windows,
-use `python`; `--mode copy` is available when symlinks are unavailable.
+If the skill is missing, use a current checkout of the
+[shared catalog](https://github.com/openclaw/agent-skills).
+If `scripts/install-skills.cjs` is missing, update the checkout or clone a new one.
+Install Node.js if needed. Run `node scripts/install-skills.cjs autoreview` from
+that checkout. On Windows, add `--mode copy` if symlinks are unavailable.
 
 Run the shared `scripts/autoreview` helper with Python from the repository being
 reviewed, preserving its working directory. Follow this repository's review
