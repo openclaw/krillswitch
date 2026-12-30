@@ -146,12 +146,7 @@ export type ProjectDetail = {
 export type FlagKind = "boolean" | "string" | "number" | "json";
 
 export type FlagValue =
-  | string
-  | number
-  | boolean
-  | null
-  | FlagValue[]
-  | { [key: string]: FlagValue };
+  string | number | boolean | null | FlagValue[] | { [key: string]: FlagValue };
 
 export type FlagListEntry = {
   id: string;
